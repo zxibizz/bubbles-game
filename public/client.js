@@ -317,7 +317,8 @@ on('btnLang', () => langs.open());
 $('btnHub').hidden = !IN_HUB;   // a button back to the hub when opened inside it
 $('btnHub').addEventListener('click', (e) => { e.preventDefault(); toHub(); });
 // the phone's "back": in a level — the pause, on the home screen — out to the hub (hubnav.js)
-initNav({ inside: () => mode !== 'home' || anySheetOpen(), back: () => { if (!closeTopSheet()) pause(); } });
+// (on the card of a level's end — home; on the pause card — nothing, the hub's rule)
+initNav({ inside: () => mode !== 'home' || anySheetOpen(), back: () => { if (closeTopSheet()) return; if (mode === 'play') pause(); else if ((mode === 'won' || mode === 'failed') && (!$('won').hidden || !$('failed').hidden)) showHome(); } });
 on('btnSet', () => sets.open());
 on('btnPauseSet', () => sets.open());
 // leaving the page pauses the level
