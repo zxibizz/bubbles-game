@@ -1,14 +1,14 @@
 {
-  "name": "Bubbles",
-  "short_name": "Bubbles",
-  "description": "Pop the bubbles: no ads, works offline",
+  "name": "Пузырьки",
+  "short_name": "Пузырьки",
+  "description": "Стреляйте и лопайте цветные пузыри: без рекламы, работает без интернета",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1c1440",
+  "theme_color": "#1c1440",
   "icons": [
     {
       "src": "icons/icon-192.png",

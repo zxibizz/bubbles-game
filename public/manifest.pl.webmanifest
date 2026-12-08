@@ -1,14 +1,14 @@
 {
-  "name": "Bubbles",
-  "short_name": "Bubbles",
-  "description": "Pop the bubbles: no ads, works offline",
+  "name": "Bańki",
+  "short_name": "Bańki",
+  "description": "Strzelaj i przebijaj kolorowe bańki: bez reklam, działa offline",
   "lang": "pl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1c1440",
+  "theme_color": "#1c1440",
   "icons": [
     {
       "src": "icons/icon-192.png",

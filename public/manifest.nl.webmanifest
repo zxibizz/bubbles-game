@@ -1,14 +1,14 @@
 {
-  "name": "Bubbles",
-  "short_name": "Bubbles",
-  "description": "Pop the bubbles: no ads, works offline",
+  "name": "Bellen",
+  "short_name": "Bellen",
+  "description": "Schiet en laat kleurige bellen knallen: geen reclame, werkt offline",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1c1440",
+  "theme_color": "#1c1440",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,14 +1,14 @@
 {
-  "name": "Bubbles",
-  "short_name": "Bubbles",
-  "description": "Pop the bubbles: no ads, works offline",
+  "name": "泡泡",
+  "short_name": "泡泡",
+  "description": "发射并戳破彩色泡泡：无广告，可离线游玩",
   "lang": "zh",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1c1440",
+  "theme_color": "#1c1440",
   "icons": [
     {
       "src": "icons/icon-192.png",

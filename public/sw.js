@@ -3,7 +3,11 @@
 const VERSION = '0.1.0';
 const ASSETS = [
   './',
+  'bot.js',
   'client.js',
+  'core.js',
+  'hex.js',
+  'hubnav.js',
   'icons/apple-touch-icon.png',
   'icons/favicon-64.png',
   'icons/icon-192.png',
@@ -46,6 +50,7 @@ const ASSETS = [
   'lang/ru.js',
   'lang/tr.js',
   'lang/zh.js',
+  'levels.js',
   'manifest.de.webmanifest',
   'manifest.es.webmanifest',
   'manifest.fr.webmanifest',
@@ -59,7 +64,22 @@ const ASSETS = [
   'manifest.tr.webmanifest',
   'manifest.webmanifest',
   'manifest.zh.webmanifest',
+  'sfx/boom.wav',
+  'sfx/ceiling.wav',
+  'sfx/plop.wav',
+  'sfx/pop1.wav',
+  'sfx/pop2.wav',
+  'sfx/pop3.wav',
+  'sfx/pop4.wav',
+  'sfx/pop5.wav',
+  'sfx/rainbow.wav',
+  'sfx/shoot.wav',
+  'sfx/stick.wav',
+  'sfx/swap.wav',
+  'sfx/wall.wav',
+  'sounds.js',
   'version.js',
+  'view.js',
 ];
 importScripts('kit/sw-core.js');
 kitWorker({ app: 'bubbles', version: VERSION, assets: ASSETS });

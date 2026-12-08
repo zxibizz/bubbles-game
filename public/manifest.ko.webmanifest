@@ -1,14 +1,14 @@
 {
-  "name": "Bubbles",
-  "short_name": "Bubbles",
-  "description": "Pop the bubbles: no ads, works offline",
+  "name": "버블",
+  "short_name": "버블",
+  "description": "알록달록한 버블을 쏘아 터뜨려요: 광고 없음, 오프라인 지원",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1c1440",
+  "theme_color": "#1c1440",
   "icons": [
     {
       "src": "icons/icon-192.png",

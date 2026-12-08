@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#1b2233">
+<meta name="theme-color" content="#1c1440">
 <meta name="description" content="">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,21 +18,56 @@
 <link rel="stylesheet" href="kit/ui.css">
 <style>
   /* the game's colours and its own screens; the shell's rules are in kit/ui.css */
-  :root { --bg: #1b2233; }
-  #home h1 { margin: 8vh 0 0; font-size: clamp(40px, 14vw, 96px); font-weight: 800; letter-spacing: -.02em; }
-  #home .cta { margin: auto; }
-  #best { margin-bottom: 8vh; }
+  :root { --bg: #1c1440; --glass: rgba(250, 246, 255, .95); --ink: #241a3d; --cta: #ffc93c; --cta-edge: #c98a00; --accent: #8a5cf0; }
+  /* buttons and pills over the game: deep violet glass in a pearl rim, like the field */
+  .hud .ib.solid, .hud .pill, #home .ib.solid:not(.upd), #home .pill {
+    background: linear-gradient(#4a3388, #33246a 45%, #1d1444); color: #f6efff;
+    box-shadow: inset 0 0 0 2px #b9a3ee, inset 0 4px 0 rgba(255, 255, 255, .12), 0 3px 0 rgba(0, 0, 0, .35), 0 6px 14px rgba(0, 0, 0, .3); }
+  #home h1 { margin: 7vh 0 0; font-size: clamp(34px, min(14vw, 15vh), 96px); white-space: nowrap; font-weight: 900; letter-spacing: -.02em; color: #fff;
+    text-shadow: 0 .05em 0 #d9c8ff, 0 .1em 0 #8a5cf0, 0 .15em 0 #3a2172, 0 .22em .35em rgba(6, 0, 20, .7); }
+  #home .row { margin-top: 14px; }
+  #home .cta { margin: auto; translate: 0 2vh; }
+  #home .under { margin-bottom: 9vh; }
+  @media (max-height: 460px) { #home h1 { margin-top: 1vh; } #home .cta { translate: none; } #home .under { margin-bottom: 2vh; } }
+  .hud { justify-content: space-between; }
+  .hud .mid { display: flex; gap: 8px; margin-right: auto; }
+  .gold { color: #ffbf1f; }
+  .stars { display: flex; gap: 6px; justify-content: center; font-size: 52px; color: rgba(29, 36, 51, .16); margin: 2px 0 4px; }
+  .stars svg { transform-origin: 50% 60%; }
+  .stars .on { color: #ffbf1f; filter: drop-shadow(0 3px 0 #c98a00); animation: bn-star .5s cubic-bezier(.2, 1.7, .4, 1) both; }
+  .stars .on:nth-child(2) { animation-delay: .25s; } .stars .on:nth-child(3) { animation-delay: .5s; }
+  @keyframes bn-star { from { transform: scale(.2) rotate(-40deg); opacity: 0; } }
+  .lvl-title { font-size: 30px; font-weight: 900; display: flex; align-items: center; gap: 8px; }
+  .broken { font-size: 64px; color: #8a5cf0; animation: bn-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+  @keyframes bn-pop { from { transform: scale(.3); opacity: 0; } }
+  /* the levels sheet */
+  .levels-sheet .card { width: min(420px, 100%); max-height: calc(var(--app-h, 100dvh) - var(--top) - var(--bottom) - 24px); }
+  .levels { align-self: stretch; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; overflow-y: auto; padding: 2px; margin: -2px; }
+  .levels button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border-radius: 14px;
+    background: rgba(29, 36, 51, .07); }
+  .levels button.cur { box-shadow: inset 0 0 0 3px var(--accent); }
+  .levels button:active { transform: scale(.95); }
+  .levels canvas { position: static; }
+  .levels button[disabled] canvas { filter: grayscale(1) brightness(1.2); opacity: .3; }
+  .levels .lk { position: absolute; left: 0; right: 0; top: 6px; height: 40px; display: grid; place-items: center; font-size: 22px; color: rgba(29, 36, 51, .6); }
+  .levels .lk[hidden] { display: none; }
+  .levels .n { font-size: 12px; font-weight: 800; opacity: .55; line-height: 1; }
+  .levels .st { display: flex; font-size: 12px; color: rgba(29, 36, 51, .18); line-height: 1; }
+  .levels .st .on { color: #ffaf0f; }
+  @media (orientation: landscape) and (max-height: 500px) { .levels { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
 <div class="hud" id="hud" hidden>
-  <button class="ib" id="btnPause" data-t-aria="kit.pause"><svg><use href="#i-pause"/></svg></button>
-  <span class="pill num" id="score">0</span>
+  <button class="ib solid" id="btnPause" data-t-aria="kit.pause"><svg><use href="#i-pause"/></svg></button>
+  <span class="mid">
+    <span class="pill num" data-t-aria="a11y.level"><svg><use href="#i-grid"/></svg><span id="hudLevel">1</span></span>
+  </span>
 </div>
 
 <main id="home" class="screen" hidden>
   <div class="bar">
-    <span></span>
+    <span><a class="ib solid" id="btnHub" href="../" data-t-aria="hub" hidden><svg><use href="#i-back"/></svg></a></span>
     <span class="tools">
       <button class="ib solid upd" id="btnUpdate" data-t-aria="kit.update" hidden><svg><use href="#i-update"/></svg></button>
       <button class="ib solid" id="btnLang" data-t-aria="lang.title"><svg><use href="#i-globe"/></svg></button>
@@ -40,8 +75,13 @@
     </span>
   </div>
   <h1 data-t="app.name">Bubbles</h1>
+  <div class="row">
+    <span class="pill num" data-t-aria="a11y.stars"><svg class="gold"><use href="#i-star"/></svg><span id="starsN">0</span></span>
+  </div>
   <button class="cta" id="btnPlay" data-t-aria="kit.play"><svg><use href="#i-play"/></svg></button>
-  <span class="pill num" id="best"><svg><use href="#i-star"/></svg><span id="bestN">0</span></span>
+  <div class="row under">
+    <button class="ib solid" id="btnLevels" data-t-aria="a11y.levels"><svg><use href="#i-grid"/></svg></button>
+  </div>
 </main>
 
 <section id="pause" class="screen tint" hidden>
@@ -51,6 +91,31 @@
       <button class="ob" id="btnHome" data-t-aria="kit.home"><svg><use href="#i-home"/></svg></button>
       <button class="ob" id="btnAgain" data-t-aria="kit.startOver"><svg><use href="#i-again"/></svg></button>
       <button class="ob" id="btnPauseSet" data-t-aria="kit.settings"><svg><use href="#i-gear"/></svg></button>
+    </div>
+  </div>
+</section>
+
+<section id="won" class="screen tint" hidden>
+  <div class="card" role="dialog" aria-modal="true">
+    <div class="lvl-title num"><svg><use href="#i-grid"/></svg><span id="wonLevel">1</span></div>
+    <div class="stars" id="wonStars"><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg></div>
+    <button class="cta" id="btnNext" data-t-aria="a11y.next"><svg><use href="#i-play"/></svg></button>
+    <div class="acts">
+      <button class="ob" id="btnWonHome" data-t-aria="kit.home"><svg><use href="#i-home"/></svg></button>
+      <button class="ob" id="btnWonAgain" data-t-aria="kit.startOver"><svg><use href="#i-again"/></svg></button>
+      <button class="ob" id="btnWonLevels" data-t-aria="a11y.levels"><svg><use href="#i-grid"/></svg></button>
+    </div>
+  </div>
+</section>
+
+<section id="failed" class="screen tint" hidden>
+  <div class="card" role="dialog" aria-modal="true">
+    <div class="lvl-title num"><svg><use href="#i-grid"/></svg><span id="failedLevel">1</span></div>
+    <svg class="broken"><use href="#i-burst"/></svg>
+    <button class="cta" id="btnRetry" data-t-aria="kit.startOver"><svg><use href="#i-again"/></svg></button>
+    <div class="acts">
+      <button class="ob" id="btnFailedHome" data-t-aria="kit.home"><svg><use href="#i-home"/></svg></button>
+      <button class="ob" id="btnFailedLevels" data-t-aria="a11y.levels"><svg><use href="#i-grid"/></svg></button>
     </div>
   </div>
 </section>
