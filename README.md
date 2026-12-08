@@ -38,7 +38,7 @@ the name, the look and the levels are this game's own.
 - `server/` — Node 22 without dependencies: static files and `/healthz`.
 - `test/` — `node --test test/*.test.js` (the rules; the bot clears every level); `kit.test.js` comes from game-kit.
 - `e2e/play.py` — the game in Chromium (`pwpy e2e/play.py`); the shell — `pwpy ../game-kit/e2e/shell.py .`.
-- `tools/icons.py` — the icons, drawn with the game's bubbles.
+- `tools/icons.py` — the icons, drawn with the game's bubbles; `CREDITS.md` — the sources of the recordings.
 
 ## Develop
 
