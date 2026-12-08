@@ -3,7 +3,6 @@
 // colour, high up. It swaps to the next bubble when that one does clearly better.
 import { MIN_ANGLE, cloneGrid, settle, isColor, neighbours, at, trace, RAINBOW } from './core.js';
 
-const STEPS = 150;
 function score(g, top, color, angle) {
   const p = trace(g, top, angle), [r, c] = p.cell;
   const res = settle(cloneGrid(g), r, c, color, () => 0);
@@ -13,7 +12,7 @@ function score(g, top, color, angle) {
   return same * 3 - r * 0.6 - (isColor(color) ? 0 : 5);
 }
 // skill below 1 — a casual player (the tests of the levels' pace): sometimes any shot that pops, sometimes any at all
-function best(game, color, rand, skill) {
+function best(game, color, rand, skill, STEPS) {
   let b = { s: -Infinity, angle: Math.PI / 2 };
   const pops = [];
   for (let i = 0; i <= STEPS; i++) {
@@ -30,9 +29,9 @@ function best(game, color, rand, skill) {
   return b;
 }
 // → { angle, swap }
-export function botChoose(game, rand = Math.random, skill = 1) {
-  const now = best(game, game.current, rand, skill);
+export function botChoose(game, rand = Math.random, skill = 1, steps = 150) {
+  const now = best(game, game.current, rand, skill, steps);
   if (skill < 1 || game.next === game.current || game.current === RAINBOW) return { angle: now.angle, swap: false };
-  const other = best(game, game.next, rand, skill);
+  const other = best(game, game.next, rand, skill, steps);
   return other.s > now.s + 2 ? { angle: other.angle, swap: true } : { angle: now.angle, swap: false };
 }

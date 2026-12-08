@@ -82,7 +82,7 @@ function events(g, sound) {
         case 'stick': if (!popped) sfx.stick(e.x); break;
         case 'pop': if (pops < 14) sfx.pop(pops, e.step * STEP, e.x); pops++; break;
         case 'boom': sfx.boom(e.step * STEP); break;
-        case 'fall': { const n = e.list.length; setTimeout(() => sfx.fall(n), (e.after + 1) * STEP * 1000); break; }
+        case 'fall': { const n = e.list.length; setTimeout(() => { if (mode === 'play' || mode === 'won') sfx.fall(n); }, ((e.after + 1) * STEP + 0.05) * 1000); break; }
         case 'cascade': if (e.popped + e.fell >= 10) sfx.cheer(e.popped + e.fell); break;
         case 'rainbow': sfx.rainbow(); break;
         case 'swap': sfx.swap(); break;
@@ -98,12 +98,13 @@ function events(g, sound) {
 
 // The bot's hand: it picks a shot, turns the cannon there at a finger's pace, waits a moment and shoots (the menu's
 // demo, ?bot).
-function botHand(skill = 1) {
-  let target = null, wait = 0, rand = rng(7);
+function botHand(skill = 1, steps = 150) {
+  let target = null, wait = 0, rand = rng(7), of = null;
   return (g, dt) => {
+    if (of !== g) { of = g; target = null; }
     if (g.state !== 'aim') { target = null; return; }
     if (target === null) {
-      const m = botChoose(g, rand, skill);
+      const m = botChoose(g, rand, skill, steps);
       if (m.swap) g.swap();
       target = m.angle; wait = 0.35;
     }
@@ -114,7 +115,7 @@ function botHand(skill = 1) {
     if (wait <= 0) { g.fire(); target = null; }
   };
 }
-const botPlay = botHand(1), demoPlay = botHand(0.8);
+const botPlay = botHand(1), demoPlay = botHand(0.8, 60);   // (the demo thinks less: no hitch on a slow phone's menu)
 // the menu's demo: the bot plays the level the play button starts, round and round
 function demoGame() {
   if (!demo || demo.level !== progress.at) demo = new Game(progress.at, 5 + Math.floor(time), { endless: true });
@@ -193,7 +194,7 @@ const LEFT = new Set(['ArrowLeft', 'KeyA']), RIGHT = new Set(['ArrowRight', 'Key
 const held = new Set();
 function keySum() { keys = 0; for (const k of held) keys += LEFT.has(k) ? -1 : RIGHT.has(k) ? 1 : 0; keys = Math.sign(keys); }
 document.addEventListener('keyup', (e) => { held.delete(e.code); keySum(); });
-addEventListener('blur', () => { held.clear(); keySum(); });
+addEventListener('blur', () => { held.clear(); keySum(); drag = null; });
 document.addEventListener('keydown', (e) => {
   if (anySheetOpen()) return;
   if (LEFT.has(e.code) || RIGHT.has(e.code)) { held.add(e.code); keySum(); return; }
@@ -202,7 +203,7 @@ document.addEventListener('keydown', (e) => {
   else if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ArrowDown' || e.code === 'KeyS') && mode === 'play') game.swap();
   else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp') {
     if (document.activeElement?.tagName === 'BUTTON') return;   // the button takes it
-    if (mode === 'play') { if (game.state === 'aim') game.fire(); }
+    if (mode === 'play') { if (game.state === 'aim') game.fire(); else if (game.state === 'fly') queued = true; }
     else if (mode === 'home') startLevel(progress.at);
     else if (mode === 'pause') resume();
     else if (mode === 'won' && !$('won').hidden) next();

@@ -221,7 +221,7 @@ export class Game {
   aim(angle) { this.angle = Math.max(MIN_ANGLE, Math.min(Math.PI - MIN_ANGLE, angle)); }
   path(angle = this.angle) { return trace(this.grid, this.top, angle); }
   swap() {
-    if (this.state !== 'aim' && this.state !== 'fly') return false;
+    if ((this.state !== 'aim' && this.state !== 'fly') || this.queue[0] === this.queue[1]) return false;
     [this.queue[0], this.queue[1]] = [this.queue[1], this.queue[0]];
     this.events.push({ type: 'swap' });
     return true;

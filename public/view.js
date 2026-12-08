@@ -239,7 +239,7 @@ export function createView() {
         case 'cascade': {
           const n = e.popped + e.fell;
           if (n >= 4) {
-            const ps = pops.slice(-e.popped);
+            const ps = pops.filter((p) => p.v !== -2).slice(-e.popped);
             const cx = ps.length ? ps.reduce((a, p) => a + p.x, 0) / ps.length : W / 2, cy = ps.length ? ps.reduce((a, p) => a + p.y, 0) / ps.length : 4;
             floats.push({ x: cx, y: cy, text: '+' + n, t: time + 0.12, big: n >= 10 });
           }
@@ -248,13 +248,12 @@ export function createView() {
         case 'rainbow': rainbowAt = time; break;
         case 'swap': swapAt = time; break;
         case 'won': wonAt = time; break;
-        case 'restart': clear(); break;
       }
     }
   }
   const busy = (time) => pops.length > 0 || falls.length > 0 || floats.length > 0 || P.some((p) => p.on) || time - recoil < 0.3 || Math.abs(shownTop - (lastTop || 0)) > 0.001;
   let lastTop = 0;
-  function clear() { pops.length = 0; falls.length = 0; floats.length = 0; pushes.length = 0; for (const p of P) p.on = false; wonAt = -9; }
+  function clear() { pops.length = 0; falls.length = 0; floats.length = 0; pushes.length = 0; for (const p of P) p.on = false; wonAt = -9; shownTop = 0; recoil = swapAt = rainbowAt = -9; aimKey = ''; }
 
   // ---------- the frame ----------
   let lastTime = 0;
@@ -369,8 +368,12 @@ export function createView() {
     g.fillStyle = sg; g.beginPath(); g.arc(x, y, r * 2.2, 0, Math.PI * 2); g.fill();
   }
 
+  // the aim's path, traced again only when the aim or the field changed
+  let aimKey = '', aimPath = null, aimGame = null;
   function drawAim(g, game, time) {
-    const p = game.path(), u = L.u, pts = p.pts;
+    const k = game.angle + ':' + game.shots + ':' + game.drops;
+    if (k !== aimKey || aimGame !== game) { aimKey = k; aimGame = game; aimPath = game.path(); }
+    const p = aimPath, u = L.u, pts = p.pts;
     const col = game.current === RAINBOW ? '#ffffff' : PALETTE[game.current][1];
     // dots along the path, drifting outwards
     const gap = 0.44, phase = (time * 1.6) % gap;

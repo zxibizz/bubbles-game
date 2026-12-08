@@ -67,7 +67,7 @@ def main():
         touch('touchStart', n['x'], n['y'])
         touch('touchEnd', 0, 0)
         page.wait_for_timeout(100)
-        c.ok(page.evaluate('[__bubbles.game.current, __bubbles.game.next]') == [nxt, cur] and page.evaluate('__bubbles.game.shots') == 1, 'a tap on the cup swaps, no shot')
+        c.ok(page.evaluate('[__bubbles.game.current, __bubbles.game.next]') == [nxt, cur] and page.evaluate('__bubbles.game.shots') == 1, 'a tap on the cup swaps, no shot')   # (the same colour twice: nothing to swap)
         # a few of the bot's shots, caught in a cascade
         for k in range(3):
             page.evaluate('''() => { const B = __bubbles, g = B.game; if (g.state !== 'aim') return; const m = B.botChoose(g, Math.random, 1); if (m.swap) g.swap(); g.aim(m.angle); g.fire(); }''')
