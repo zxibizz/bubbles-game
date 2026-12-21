@@ -1,6 +1,7 @@
 # Credits
 
-- Interface icons: Material Design icons (Google), Apache License 2.0 — in `public/kit/icons.js`.
+- Interface icons: Material Design icons (Google), Apache License 2.0 — in `public/kit/icons.js`; the paper
+  and the sea creatures in `public/paper.js` are drawn for this game.
 
 ## Sounds
 

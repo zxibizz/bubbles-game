@@ -1,4 +1,4 @@
-// The bot: for the tests (every level can be cleared), the menu's demo and ?bot. It tries the angles a finger could
+// The bot: for the tests (every level can be cleared) and ?bot. It tries the angles a finger could
 // give and takes the shot that pops and drops the most; with nothing to pop, one that puts the bubble next to its own
 // colour, high up. It swaps to the next bubble when that one does clearly better.
 import { MIN_ANGLE, cloneGrid, settle, isColor, neighbours, at, trace, RAINBOW } from './core.js';

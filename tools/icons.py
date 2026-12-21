@@ -1,6 +1,6 @@
 """Draws the game's icons with the game's own bubbles (view.js): pwpy tools/icons.py [game-kit checkout]
 
-A small honeycomb of bubbles with a shot coming up under it, on the game's violet night, full bleed (the icons are
+A small honeycomb of bubbles with a shot coming up under it, on the game's paper sea, full bleed (the icons are
 maskable: the picture keeps inside the middle 80 %, which every launcher shape keeps). Writes public/icons/*.png.
 """
 import base64
@@ -14,12 +14,10 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 GAME = pathlib.Path(__file__).resolve().parents[1]
 JS = '''async ([size, inner]) => {
-  const { paintBubble } = await import('./view.js');
+  const { paintBubble } = await import('./view.js'), { backdrop } = await import('./paper.js');
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
   const ctx = cv.getContext('2d');
-  const bg = ctx.createLinearGradient(0, 0, size * 0.3, size);
-  bg.addColorStop(0, '#3a2170'); bg.addColorStop(0.55, '#1f1d55'); bg.addColorStop(1, '#0d2c44');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, size, size);
+  backdrop(ctx, size, size, size / 256);
   const u = (size * inner) / 2, X = (x) => size / 2 + x * u, Y = (y) => size / 2 + y * u;
   const r = u * 0.3, dy = r * 2 * Math.sqrt(3) / 2;
   // a honeycomb: three, then two, then one hanging — and a gap where the shot will land

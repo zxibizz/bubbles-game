@@ -1,87 +1,28 @@
-// The drawing: the layout of the field on the screen, the cached background, the bubbles as sprites at the canvas's
+// The drawing: the layout of the field on the screen, the cached backdrop, the bubbles as sprites at the canvas's
 // density, the aim line with its bounces and the ghost bubble where the shot will stay, the cannon, the pops, falls and
-// sparkles. The rules are in core.js; this file only shows them.
+// scraps. All of it is cut paper (paper.js): the sea and its floor, a sea creature on every bubble. The rules are in
+// core.js; this file only shows them.
 //
-// - Two canvases (the Bounce lesson, "washed out" and "blurry"): the background and the field's frame are drawn once
-//   per size on the lower one; the upper one is cleared and drawn every frame, at full density (client.js).
+// - Two canvases (the Bounce lesson, "washed out" and "blurry"): the backdrop and the field's walls are drawn once
+//   per size and screen on the lower one; the upper one is cleared and drawn every frame, at full density (client.js).
+// - A sheet of paper costs a few blurred shadows, so nothing in a frame draws one: every sheet that moves is a sprite.
 // - Popped and fallen bubbles leave the field in the rules at once; here they stay until their turn in the cascade:
 //   a pop goes STEP seconds after the one before it, what falls goes after the last pop.
 // - No garbage in a frame: particles live in a fixed pool, colours are strings made once.
-// - Nothing in the background looks like a bubble (the owner's rule for the family games: nothing like a game object
-//   behind the game): soft diagonal light, no circles or dots.
+// - Nothing in the backdrop looks like a bubble (the owner's rule for the family games: nothing like a game object
+//   behind the game): wavy sheets of sea, sand and weeds, no circles or dots.
 import { W, H, RH, LINE_Y, CANNON, COLORS, STONE, BOMB, RAINBOW, EMPTY, cellX, cellY, rowLen, lowest, LIMIT } from './core.js';
+import { TAU, CREAM, PAPERS, FUSE, canvas, sheet, circle, round, star, bubble, bubbleMini, fuseStar, seaFloor, backdrop } from './paper.js';
 
 export const STEP = 0.05;   // seconds between the pops of a cascade
-// the colours: body, light, deep
-export const PALETTE = [
-  ['#ff3550', '#ffc0b4', '#8e0a28'],   // red
-  ['#ffc414', '#fff4a8', '#b05f00'],   // yellow
-  ['#2fcf55', '#c8ffb4', '#0b6e2c'],   // green
-  ['#2e86ff', '#bfe4ff', '#0f2f9c'],   // blue
-  ['#b14bff', '#efc8ff', '#55139a'],   // purple
-  ['#ff8a1c', '#ffdca4', '#a83c06'],   // orange
-];
+const SAND = '#f0c887', TEAL = '#5fb7c9', CORAL = '#e98a6a';
+const BAR = 0.45, UP = 0.6;  // the bar the ceiling unrolls from, in bubbles: its height, its top over the field
 const FALL_G = 34;          // units per second²
 const MAXP = 420;           // particles
 
-const rail0 = (u) => Math.max(5, Math.round(u * 0.2));
-function rr(g, x, y, w, h, r) {
-  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
-}
-
-// one bubble, centred at (0, 0), radius r, on a 2D context
-export function paintBubble(g, r, v) {
-  if (v === STONE) {
-    const b = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r * 1.05);
-    b.addColorStop(0, '#d9dde6'); b.addColorStop(0.45, '#8f97a8'); b.addColorStop(1, '#3b4152');
-    g.fillStyle = b; g.beginPath(); g.arc(0, 0, r * 0.97, 0, Math.PI * 2); g.fill();
-    // facets: a few darker chips and a crack
-    g.strokeStyle = 'rgba(36,40,54,.55)'; g.lineWidth = r * 0.07; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(-r * 0.15, -r * 0.75); g.lineTo(r * 0.05, -r * 0.25); g.lineTo(-r * 0.2, r * 0.15); g.lineTo(r * 0.1, r * 0.6); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(-r * 0.38, -r * 0.42, r * 0.28, r * 0.14, -0.6, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(20,22,32,.6)'; g.lineWidth = r * 0.06; g.beginPath(); g.arc(0, 0, r * 0.95, 0, Math.PI * 2); g.stroke();
-    return;
-  }
-  let body, light, deep;
-  if (v === BOMB) [body, light, deep] = ['#2b3048', '#8d97c4', '#07080f'];
-  else if (v === RAINBOW) [body, light, deep] = ['#ffffff', '#ffffff', '#5a3aa0'];
-  else [body, light, deep] = PALETTE[v];
-  // the body: lit from the top left, deep at the far edge
-  if (v === RAINBOW && g.createConicGradient) {
-    const cg = g.createConicGradient(0, 0, 0);
-    ['#ff3550', '#ff8a1c', '#ffc414', '#2fcf55', '#2e86ff', '#b14bff', '#ff3550'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
-    g.fillStyle = cg; g.beginPath(); g.arc(0, 0, r * 0.97, 0, Math.PI * 2); g.fill();
-    const shade = g.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.05, 0, 0, r);
-    shade.addColorStop(0, 'rgba(255,255,255,.75)'); shade.addColorStop(0.45, 'rgba(255,255,255,.1)'); shade.addColorStop(1, 'rgba(40,10,80,.45)');
-    g.fillStyle = shade; g.fill();
-  } else {
-    const b = g.createRadialGradient(-r * 0.32, -r * 0.38, r * 0.05, -r * 0.08, -r * 0.1, r * 1.12);
-    b.addColorStop(0, light); b.addColorStop(0.42, body); b.addColorStop(0.86, deep); b.addColorStop(1, deep);
-    g.fillStyle = b; g.beginPath(); g.arc(0, 0, r * 0.97, 0, Math.PI * 2); g.fill();
-  }
-  // light coming back from below-right, through the body
-  const back = g.createRadialGradient(r * 0.35, r * 0.48, 0, r * 0.35, r * 0.48, r * 0.62);
-  back.addColorStop(0, v === BOMB ? 'rgba(120,140,220,.35)' : 'rgba(255,255,255,.38)'); back.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = back; g.beginPath(); g.arc(0, 0, r * 0.97, 0, Math.PI * 2); g.fill();
-  // the edge
-  g.strokeStyle = 'rgba(10,6,30,.38)'; g.lineWidth = r * 0.06; g.beginPath(); g.arc(0, 0, r * 0.94, 0, Math.PI * 2); g.stroke();
-  // the window highlight: a soft curved band and a sharp spot
-  g.save(); g.translate(-r * 0.33, -r * 0.42); g.rotate(-0.62);
-  const hl = g.createLinearGradient(0, -r * 0.2, 0, r * 0.2);
-  hl.addColorStop(0, 'rgba(255,255,255,.95)'); hl.addColorStop(1, 'rgba(255,255,255,.15)');
-  g.fillStyle = hl; g.beginPath(); g.ellipse(0, 0, r * 0.4, r * 0.21, 0, 0, Math.PI * 2); g.fill();
-  g.restore();
-  g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(r * 0.38, -r * 0.5, r * 0.07, 0, Math.PI * 2); g.fill();
-  if (v === BOMB) {
-    // the fuse cap and the fuse; the spark is drawn live
-    g.fillStyle = '#c9a25a'; rr(g, -r * 0.22, -r * 1.02, r * 0.44, r * 0.26, r * 0.07); g.fill();
-    g.strokeStyle = '#6b4a22'; g.lineWidth = r * 0.12; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(0, -r * 0.98); g.quadraticCurveTo(r * 0.12, -r * 1.25, r * 0.36, -r * 1.22); g.stroke();
-    g.fillStyle = 'rgba(255,90,70,.9)'; g.beginPath(); g.arc(0, r * 0.08, r * 0.2, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,220,200,.9)'; g.beginPath(); g.arc(-r * 0.05, r * 0.02, r * 0.07, 0, Math.PI * 2); g.fill();
-  }
-}
+const kindOf = (v) => (v === STONE ? 'stone' : v === BOMB ? 'bomb' : v === RAINBOW ? 'rainbow' : v);
+// one bubble, centred at (0, 0), in a cell of radius r (device pixels), on a 2D context
+export const paintBubble = (g, r, v) => bubble(g, r * 0.965, kindOf(v));
 
 // the levels sheet: a small picture of a level's field
 export function paintThumb(cv, grid, w, h, dpr) {
@@ -93,21 +34,24 @@ export function paintThumb(cv, grid, w, h, dpr) {
   const ox = (w - W * u) / 2;
   grid.forEach((row, r) => row.forEach((v, c) => {
     if (v === EMPTY) return;
-    g.save(); g.translate(ox + cellX(r, c) * u, cellY(r) * u); paintBubble(g, u / 2, v); g.restore();
+    g.save(); g.translate(ox + cellX(r, c) * u, cellY(r) * u); bubbleMini(g, u * 0.47, kindOf(v)); g.restore();
   }));
 }
 
 export function createView() {
   const L = { u: 40, fx: 0, fy: 0, w: 0, h: 0, cannon: { x: 0, y: 0 }, nextAt: { x: 0, y: 0, r: 0 } };
   let dpr = 1, key = '', builtOn = null, bgc = null;
-  const sprites = new Map();   // colour → canvas
+  const sprites = new Map();   // name → a canvas with its middle at (ox, oy), device pixels
+  let sea = null;              // the backdrop without the field, kept for both screens
+  let scene = 'home';          // home — the sea alone, play — with the field's walls and the cup
+  const nest = { r: 0, list: [] };   // the home screen's bubbles
   let shownTop = 0;            // the ceiling as drawn: it slides down to the rules' top
   let recoil = -9, rainbowAt = -9, swapAt = -9, wonAt = -9;
   const pops = [];             // { x, y, v, t } — waiting for their turn, then popping
-  const falls = [];            // { x, y, vx, vy, v, t, landed }
+  const falls = [];            // { x, y, vx, vy, v, t, i }
   const floats = [];           // { x, y, text, t }
   const pushes = [];           // { x, y, t } — a bubble that stuck nudges its neighbours
-  const P = Array.from({ length: MAXP }, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, life: 1, r: 0.1, c: '#fff', kind: 0 }));
+  const P = Array.from({ length: MAXP }, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, turn: 0, life: 1, r: 0.1, c: '#fff', kind: 0 }));
   let pNext = 0;
   let onLand = () => {};
   const NEXT_DX = -2.35, NEXT_DY = 0.38, NEXT_R = 0.36;
@@ -116,110 +60,123 @@ export function createView() {
   function layout(c, win, back) {
     dpr = c.dpr; bgc = back;
     const top = win.top + 58 * win.ui, bottom = win.h - win.insets.b;
-    const rail = 0.2;
+    const rail = 0.2;     // the least room for a wall
     const availW = win.w - win.insets.l - win.insets.r - 10;
     // the finger's room under the cannon: on a tall phone at least a thumb's height
     const finger = Math.min(110, Math.max(36, (bottom - top) * 0.1));
     const availH = bottom - top - finger;
     L.w = win.w; L.h = win.h;
-    L.u = Math.min(availW / (W + rail * 2), availH / H, 66);
+    L.u = Math.min(availW / (W + rail * 2), availH / (H + UP), 66);
     L.fx = Math.round((win.w - W * L.u) / 2);
-    L.fy = Math.round(top + Math.max(0, (availH - H * L.u) * 0.25));
+    L.fy = Math.round(top + UP * L.u + Math.max(0, (availH - (H + UP) * L.u) * 0.25));
     L.cannon.x = L.fx + CANNON.x * L.u; L.cannon.y = L.fy + CANNON.y * L.u;
     L.nextAt.x = L.fx + (CANNON.x + NEXT_DX) * L.u; L.nextAt.y = L.fy + (CANNON.y + NEXT_DY) * L.u; L.nextAt.r = L.u * 0.95;
     const k = [L.u.toFixed(3), c.dpr, c.W, c.H, L.fx, L.fy].join();
-    if (k !== key || back.cv !== builtOn) { key = k; builtOn = back.cv; sprites.clear(); build(); }
+    if (k !== key || back.cv !== builtOn) { key = k; builtOn = back.cv; sprites.clear(); sea = null; build(); }
   }
+  function setScene(name) { if (scene !== name) { scene = name; if (bgc) build(); } }
   const X = (x) => L.fx + x * L.u, Y = (y) => L.fy + y * L.u;
 
-  function sprite(v) {
-    let s = sprites.get(v);
+  // a sprite of half-sizes w and h (CSS px), drawn in device pixels round its middle; made once per size
+  function sprite(name, w, h, paint) {
+    let s = sprites.get(name);
     if (!s) {
-      const r = L.u / 2, px = Math.ceil(r * 2 * 1.32 * dpr) + 2;
-      s = document.createElement('canvas'); s.width = s.height = px;
+      const pad = Math.ceil(8 * dpr * Math.max(1, L.u / 40, Math.min(w, h) / 20));   // room for the shadow
+      s = canvas(2 * Math.ceil(w * dpr + pad), 2 * Math.ceil(h * dpr + pad));
       const g = s.getContext('2d');
-      g.translate(px / 2, px / 2); g.scale(dpr, dpr);
-      paintBubble(g, r, v);
-      sprites.set(v, s);
+      g.translate(s.width / 2, s.height / 2);
+      paint(g);
+      sprites.set(name, s);
     }
     return s;
   }
+  function put(g, s, x, y, k = 1, turn = 0) {
+    const w = s.width / dpr * k, h = s.height / dpr * k;
+    // on whole device pixels at its own size: sharper, and a plain copy for the browser
+    if (!turn && k === 1) { g.drawImage(s, Math.round((x - w / 2) * dpr) / dpr, Math.round((y - h / 2) * dpr) / dpr, w, h); return; }
+    if (!turn) { g.drawImage(s, x - w / 2, y - h / 2, w, h); return; }
+    g.save(); g.translate(x, y); g.rotate(turn); g.drawImage(s, -w / 2, -h / 2, w, h); g.restore();
+  }
+  const bubbleOf = (v, r) => sprites.get(r === L.u / 2 ? v : -1 - v) || sprite(r === L.u / 2 ? v : -1 - v, r, r, (g) => paintBubble(g, r * dpr, v));
   function drawBubble(g, v, x, y, k = 1, alpha = 1) {
-    const s = sprite(v), w = s.width / dpr * k;
     if (alpha !== 1) g.globalAlpha = alpha;
-    g.drawImage(s, x - w / 2, y - w / 2, w, w);
+    put(g, bubbleOf(v, L.u / 2), x, y, k);
     if (alpha !== 1) g.globalAlpha = 1;
   }
 
+  // the lower canvas, in device pixels
   function build() {
-    const u = L.u, g = bgc.ctx;
-    g.setTransform(bgc.dpr, 0, 0, bgc.dpr, 0, 0);
-    // night violet to deep teal, two soft diagonal light bands
-    const base = g.createLinearGradient(0, 0, L.w * 0.3, L.h);
-    base.addColorStop(0, '#2a1850'); base.addColorStop(0.45, '#1a1d4a'); base.addColorStop(1, '#0b2a3c');
-    g.fillStyle = base; g.fillRect(0, 0, L.w, L.h);
-    g.save();
-    g.translate(L.w / 2, L.h / 2); g.rotate(-0.5);
-    for (const [off, wid, col] of [[-0.18, 0.22, 'rgba(255,120,200,.07)'], [0.22, 0.16, 'rgba(90,220,255,.06)']]) {
-      const lg = g.createLinearGradient(0, (off - wid) * L.h, 0, (off + wid) * L.h);
-      lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.5, col); lg.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = lg; g.fillRect(-L.w * 1.5, (off - wid) * L.h, L.w * 3, wid * 2 * L.h);
+    const g = bgc.ctx, w = bgc.W, h = bgc.H, d = bgc.dpr;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (!sea) {
+      sea = canvas(w, h);
+      const s = sea.getContext('2d');
+      backdrop(s, w, h, d);
+      seaFloor(s, w, h, d * Math.max(0.45, Math.min(1.35, L.h / 844)), d);
+    }
+    g.drawImage(sea, 0, 0);
+    if (scene === 'home') return;
+    const u = L.u * d, z = u / 40, fx = L.fx * d, fy = L.fy * d, fw = W * u;
+    // the walls: strips of sand paper down to the bottom, out to the screen's edge on a phone
+    const gap = 3 * z, wall = fx < u * 0.6 ? fx + 20 * d : u * 0.34;
+    for (const x of [fx - gap - wall, fx + fw + gap]) sheet(g, round(x, fy - u * 0.3, wall, h - fy + u, 5 * z), SAND, 4 * z, d);
+    // the line at the bottom
+    g.save(); g.setLineDash([11 * z, 11 * z]); g.lineWidth = 3 * z; g.lineCap = 'round'; g.strokeStyle = '#ff9d86';
+    g.beginPath(); g.moveTo(fx + 8 * z, Y(LINE_Y) * d); g.lineTo(fx + fw - 6 * z, Y(LINE_Y) * d); g.stroke(); g.restore();
+    // the next bubble's cup, the swap arrows round it
+    const nx = L.nextAt.x * d, ny = L.nextAt.y * d;
+    sheet(g, circle(nx, ny, 26 * z), CREAM, 3 * z, d);
+    g.fillStyle = '#c4d9dc'; g.fill(circle(nx, ny, 21 * z));
+    g.save(); g.translate(nx, ny); g.strokeStyle = CREAM; g.lineWidth = 3 * z; g.lineCap = g.lineJoin = 'round';
+    for (let i = 0; i < 2; i++) {
+      const r = 34 * z, ax = Math.cos(-0.3) * r, ay = Math.sin(-0.3) * r;
+      g.beginPath(); g.arc(0, 0, r, -1.2, -0.3); g.stroke();
+      g.beginPath(); g.moveTo(ax - 7 * z, ay - 3 * z); g.lineTo(ax + 0.5 * z, ay + z); g.lineTo(ax + 4 * z, ay - 7 * z); g.stroke();
+      g.rotate(Math.PI);
     }
     g.restore();
-    const fx = L.fx, fy = L.fy, fw = W * u, fh = L.h - fy + rail0(u);
-    // the field: a darker glass with a soft top light
-    const fg = g.createLinearGradient(0, fy, 0, fy + fh);
-    fg.addColorStop(0, 'rgba(8,4,26,.62)'); fg.addColorStop(0.7, 'rgba(8,6,30,.48)'); fg.addColorStop(1, 'rgba(8,6,30,.3)');
-    g.fillStyle = fg; g.fillRect(fx, fy, fw, fh);
-    const sh = g.createLinearGradient(0, fy, 0, fy + u * 1.2);
-    sh.addColorStop(0, 'rgba(0,0,0,.35)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = sh; g.fillRect(fx, fy, fw, u * 1.2);
-    // the rails: pearl, lit across, down to the bottom of the screen
-    const rail = rail0(u);
-    const pearl = (x0, y0, x1, y1) => { const m = g.createLinearGradient(x0, y0, x1, y1); m.addColorStop(0, '#5b3f8c'); m.addColorStop(0.25, '#c9b4f0'); m.addColorStop(0.42, '#fbf4ff'); m.addColorStop(0.62, '#a98ad8'); m.addColorStop(1, '#3a2566'); return m; };
-    const side = (x) => {
-      g.fillStyle = pearl(x, 0, x + rail, 0); rr(g, x, fy - rail, rail, fh + rail, rail / 2); g.fill();
-      g.lineWidth = Math.max(1, rail * 0.1); g.strokeStyle = '#25174a'; g.stroke();
+  }
+
+  // the ceiling: an awning of scalloped paper that unrolls from the bar a row at a time. The sprite is all of it, its
+  // lowest edge at the bottom; a frame shows as much as has come down
+  function awning() {
+    let s = sprites.get('awning');
+    if (s) return s;
+    const u = L.u * dpr, z = u / 40, w = W * u + 6 * z, h = (LIMIT + 1) * RH * u;
+    s = canvas(w, h + 10 * z); s.edge = h;
+    const g = s.getContext('2d'), n = 13, q = w / n;
+    const strip = (y, color, shift) => {
+      const p = new Path2D(), x0 = -q * (1 + shift);
+      p.moveTo(x0, y - RH * u * 1.2); p.lineTo(x0, y);
+      for (let i = 0; i < n + 3; i++) { p.quadraticCurveTo(x0 + (i + 0.5) * q, y + 7 * z, x0 + (i + 1) * q, y); }
+      p.lineTo(x0 + (n + 3) * q, y - RH * u * 1.2); p.closePath();
+      sheet(g, p, color, 3 * z, dpr);
     };
-    side(fx - rail); side(fx + fw);
-    // the line at the bottom: dashed, soft red
-    g.save(); g.setLineDash([u * 0.22, u * 0.18]); g.lineWidth = Math.max(1.5, u * 0.05); g.strokeStyle = 'rgba(255,110,140,.42)';
-    g.beginPath(); g.moveTo(fx + 2, Y(LINE_Y)); g.lineTo(fx + fw - 2, Y(LINE_Y)); g.stroke(); g.restore();
-    // the cannon's stand: a low pearl dome
-    const cx = L.cannon.x, cy = L.cannon.y;
-    const dome = g.createLinearGradient(0, cy - u * 0.2, 0, cy + u * 1.1);
-    dome.addColorStop(0, '#e9dcff'); dome.addColorStop(0.35, '#9d84d6'); dome.addColorStop(1, '#2c1c56');
-    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(cx, cy + u * 1.0, u * 1.25, u * 0.22, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = dome; g.beginPath(); g.ellipse(cx, cy + u * 0.95, u * 1.1, u * 0.95, 0, Math.PI, 0); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(30,16,60,.6)'; g.lineWidth = Math.max(1, u * 0.04); g.stroke();
-    // the next bubble's cup
-    const nx = L.nextAt.x, ny = L.nextAt.y;
-    const cup = g.createRadialGradient(nx, ny - u * 0.1, u * 0.1, nx, ny, u * 0.62);
-    cup.addColorStop(0, 'rgba(10,4,30,.9)'); cup.addColorStop(0.75, 'rgba(30,18,70,.85)'); cup.addColorStop(1, 'rgba(190,170,240,.9)');
-    g.fillStyle = cup; g.beginPath(); g.arc(nx, ny, u * 0.56, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(240,230,255,.55)'; g.lineWidth = Math.max(1, u * 0.05); g.stroke();
-    // the swap arrows round the cup
-    g.strokeStyle = 'rgba(240,230,255,.7)'; g.lineWidth = Math.max(1.5, u * 0.07); g.lineCap = 'round';
-    for (const a0 of [-0.3, Math.PI - 0.3]) {
-      g.beginPath(); g.arc(nx, ny, u * 0.75, a0 - 0.9, a0); g.stroke();
-      const ax = nx + Math.cos(a0) * u * 0.75, ay = ny + Math.sin(a0) * u * 0.75, d = a0 + Math.PI / 2;
-      g.beginPath(); g.moveTo(ax + Math.cos(d - 2.5) * u * 0.18, ay + Math.sin(d - 2.5) * u * 0.18); g.lineTo(ax, ay); g.lineTo(ax + Math.cos(d + 2.6) * u * 0.18, ay + Math.sin(d + 2.6) * u * 0.18); g.stroke();
-    }
+    for (let r = 0; r <= LIMIT; r++) { strip(h - 1.5 * z - r * RH * u, r % 2 ? '#4aa3b8' : TEAL, 0); strip(h - 8.5 * z - r * RH * u, CREAM, 0.5); }
+    sprites.set('awning', s);
+    return s;
+  }
+  function drawCeiling(g, top) {
+    const u = L.u, s = awning(), from = L.fy - u * 0.3, high = Y(top) - from, sy = s.edge - high * dpr;
+    const cut = Math.max(0, sy), y = from + (cut - sy) / dpr;
+    g.drawImage(s, 0, cut, s.width, s.height - cut, L.fx + W * u / 2 - s.width / dpr / 2, y, s.width / dpr, (s.height - cut) / dpr);
+    const half = L.fx < u * 0.6 ? L.w / 2 + 6 : W * u / 2 + u * 0.5;
+    put(g, sprite('bar', half, u * BAR / 2, (b) => sheet(b, round(-half * dpr, -u * BAR / 2 * dpr, half * 2 * dpr, u * BAR * dpr, 6 * dpr), CREAM, 3 * dpr * u / 40, dpr)), L.fx + W * u / 2, L.fy - u * (UP - BAR / 2));
   }
 
   // ---------- particles ----------
   function spawn(x, y, vx, vy, life, r, c, kind = 0) {
     const p = P[pNext]; pNext = (pNext + 1) % MAXP;
-    p.on = true; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.t = 0; p.life = life; p.r = r; p.c = c; p.kind = kind;
+    p.on = true; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.t = 0; p.life = life; p.turn = Math.random() * TAU; p.r = r; p.c = c; p.kind = kind;
   }
   function splash(x, y, v, n = 9, speed = 5) {
-    const c = v === STONE ? '#b8bfcc' : v === BOMB ? '#ffb070' : v === RAINBOW ? PALETTE[Math.floor(Math.random() * 5)][0] : PALETTE[v][1];
-    const c2 = v >= 0 && v < COLORS ? PALETTE[v][0] : c;
+    const pair = v === STONE ? ['#c9c3ba', '#9a938c'] : v === BOMB ? ['#f7bd2b', '#f0823a'] : PAPERS[v === RAINBOW ? Math.floor(Math.random() * COLORS) : v];
+    const c = pair[1], c2 = pair[0];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.5, s = speed * (0.6 + Math.random() * 0.6);
       spawn(x, y, Math.cos(a) * s, Math.sin(a) * s - 1.5, 0.45 + Math.random() * 0.25, 0.09 + Math.random() * 0.07, i % 2 ? c : c2, 0);
     }
-    spawn(x, y, 0, 0, 0.28, 0.5, c, 1);   // the ring
+    spawn(x, y, 0, 0, 0.28, 0.5, CREAM, 1);   // the ring
   }
 
   // ---------- events from the rules ----------
@@ -227,13 +184,13 @@ export function createView() {
     for (const e of events) {
       switch (e.type) {
         case 'fire': recoil = time; break;
-        case 'wall': for (let i = 0; i < 4; i++) spawn(e.x, e.y, (e.x < W / 2 ? 1 : -1) * (1 + Math.random() * 2), (Math.random() - 0.5) * 3, 0.25, 0.06, '#f4ecff', 2); break;
+        case 'wall': for (let i = 0; i < 4; i++) spawn(e.x, e.y, (e.x < W / 2 ? 1 : -1) * (1 + Math.random() * 2), (Math.random() - 0.5) * 3, 0.25, 0.06, CREAM, 2); break;
         case 'stick': pushes.push({ x: e.x, y: e.y, t: time }); if (pushes.length > 4) pushes.shift(); break;
         case 'pop': pops.push({ x: e.x, y: e.y, v: e.v, t: time + e.step * STEP, done: false }); break;
         case 'boom': pops.push({ x: e.x, y: e.y, v: -2, t: time + e.step * STEP, done: false }); break;
         case 'fall': {
           const t0 = time + (e.after + 1) * STEP + 0.05;
-          e.list.forEach((b, i) => falls.push({ x: b.x, y: b.y, v: b.v, t: t0 + (i % 5) * 0.012, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, landed: false, i }));
+          e.list.forEach((b, i) => falls.push({ x: b.x, y: b.y, v: b.v, t: t0 + (i % 5) * 0.012, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, i }));
           break;
         }
         case 'cascade': {
@@ -257,7 +214,7 @@ export function createView() {
 
   // ---------- the frame ----------
   let lastTime = 0;
-  function draw(c, game, { time, aim = true, hint = false, dim = 0 }) {
+  function draw(c, game, { time, hint = false }) {
     const dt = Math.min(0.05, Math.max(0, time - lastTime)); lastTime = time;
     const g = c.ctx, u = L.u;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -267,21 +224,11 @@ export function createView() {
     shownTop += (game.top - shownTop) * Math.min(1, dt * 9);
     if (Math.abs(game.top - shownTop) < 0.002) shownTop = game.top;
     const top = shownTop;
-    // the ceiling plate, down as far as the ceiling came
-    const plateH = Y(top) - L.fy;
-    const ph = plateH + u * 0.22;
-    const pl = g.createLinearGradient(0, L.fy - 4, 0, L.fy + ph);
-    pl.addColorStop(0, '#3a2566'); pl.addColorStop(Math.max(0.01, 1 - u * 0.22 / ph), '#7c62b8'); pl.addColorStop(1, '#e6dcff');
-    g.fillStyle = pl; g.fillRect(L.fx, L.fy - Math.max(5, u * 0.2), W * u, ph + Math.max(5, u * 0.2));
-    if (plateH > 1) {   // rivets on a plate that came down
-      g.fillStyle = 'rgba(255,255,255,.18)';
-      for (let k = 1; k <= Math.round(top / RH); k++) for (let x = 0.75; x < W; x += 1.5) { g.beginPath(); g.arc(X(x), Y(k * RH - RH / 2), u * 0.06, 0, Math.PI * 2); g.fill(); }
-    }
     // the line glows when the field is near it
     const low = lowest(game.grid);
     if (low >= 0 && low + game.drops >= LIMIT - 2) {
       const k = 0.5 + 0.5 * Math.sin(time * 7);
-      g.fillStyle = `rgba(255,70,110,${0.10 + 0.12 * k})`;
+      g.fillStyle = `rgba(255,125,100,${0.16 + 0.2 * k})`;
       g.fillRect(L.fx, Y(LINE_Y) - u * 0.12, W * u, u * 0.24);
     }
     // the field's bubbles, nudged by a fresh stick
@@ -301,7 +248,7 @@ export function createView() {
           x += dx * k; yy += dy * k;
         }
         drawBubble(g, v, X(x), Y(yy));
-        if (v === BOMB) spark(g, X(x) + u * 0.18, Y(yy) - u * 0.61, time + r * 0.37 + cc);
+        if (v === BOMB) spark(g, X(x), Y(yy), time + r * 0.37 + cc);
       }
     }
     // pops: still there until their turn, then a quick swell and burst
@@ -309,9 +256,9 @@ export function createView() {
       const p = pops[i], age = time - p.t;
       if (p.v === -2) {   // a bomb's blast
         if (age < 0) continue;
-        if (!p.done) { p.done = true; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; spawn(p.x, p.y, Math.cos(a) * 9, Math.sin(a) * 9, 0.4, 0.13, k % 2 ? '#ffd27a' : '#ff7a4a', 0); } spawn(p.x, p.y, 0, 0, 0.35, 1.6, '#ffe2a0', 1); }
+        if (!p.done) { p.done = true; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; spawn(p.x, p.y, Math.cos(a) * 9, Math.sin(a) * 9, 0.4, 0.13, k % 2 ? '#f7bd2b' : '#e2483d', 0); } spawn(p.x, p.y, 0, 0, 0.35, 1.6, CREAM, 1); }
         if (age > 0.3) pops.splice(i, 1);
-        else { g.fillStyle = `rgba(255,236,190,${0.55 * (1 - age / 0.3)})`; g.beginPath(); g.arc(X(p.x), Y(p.y), u * (0.6 + age * 6), 0, Math.PI * 2); g.fill(); }
+        else { g.globalAlpha = 1 - age / 0.3; put(g, blast(), X(p.x), Y(p.y), 0.35 + age * 2.2, age); g.globalAlpha = 1; }
         continue;
       }
       if (age < 0) { drawBubble(g, p.v, X(p.x), Y(p.y)); continue; }
@@ -330,8 +277,9 @@ export function createView() {
       }
       drawBubble(g, f.v, X(f.x), Y(f.y));
     }
+    drawCeiling(g, top);
     // the aim line, the ghost where the shot will stay
-    if (aim && game.state === 'aim') drawAim(g, game, time);
+    if (game.state === 'aim') drawAim(g, game, time);
     // the shot in flight, with a short trail
     const s = game.shot;
     if (s) {
@@ -353,20 +301,19 @@ export function createView() {
       g.font = `900 ${size.toFixed(1)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       const x = X(f.x), y = Y(f.y) - age * u * 1.1;
-      g.lineWidth = size * 0.2; g.strokeStyle = '#2a0f55'; g.lineJoin = 'round'; g.strokeText(f.text, x, y);
-      g.fillStyle = f.big ? '#ffe066' : '#ffffff'; g.fillText(f.text, x, y);
+      g.lineWidth = size * 0.3; g.strokeStyle = CREAM; g.lineJoin = 'round'; g.strokeText(f.text, x, y);
+      g.fillStyle = f.big ? '#e2483d' : '#2f7f9f'; g.fillText(f.text, x, y);
       g.globalAlpha = 1;
     }
     if (hint) drawHint(g, time);
-    if (dim) { g.fillStyle = `rgba(10,6,30,${dim})`; g.fillRect(0, 0, L.w, L.h); }
   }
 
+  // the star on a bomb's fuse, flickering over the painted one
   function spark(g, x, y, t) {
-    const k = 0.6 + 0.4 * Math.sin(t * 23) * Math.sin(t * 7.3), r = L.u * 0.12 * k;
-    const sg = g.createRadialGradient(x, y, 0, x, y, r * 2.2);
-    sg.addColorStop(0, 'rgba(255,255,220,1)'); sg.addColorStop(0.35, 'rgba(255,200,80,.9)'); sg.addColorStop(1, 'rgba(255,120,40,0)');
-    g.fillStyle = sg; g.beginPath(); g.arc(x, y, r * 2.2, 0, Math.PI * 2); g.fill();
+    const r = L.u * 0.4825, s = sprite('fuse', r * 0.4, r * 0.4, (b) => fuseStar(b, r * dpr, L.u * dpr / 40));
+    put(g, s, x + r * FUSE.x, y + r * FUSE.y, 1.08 + 0.22 * Math.sin(t * 23) * Math.sin(t * 7.3), t * 1.5);
   }
+  const blast = () => sprite('blast', L.u * 2, L.u * 2, (b) => { const r = L.u * 2 * dpr, z = L.u * dpr / 40; sheet(b, star(0, 0, r, 12, 0.7), '#f7bd2b', 3 * z, dpr); sheet(b, star(0, 0, r * 0.66, 12, 0.7, 0.2), CREAM, 2 * z, dpr); });
 
   // the aim's path, traced again only when the aim or the field changed
   let aimKey = '', aimPath = null, aimGame = null;
@@ -374,73 +321,74 @@ export function createView() {
     const k = game.angle + ':' + game.shots + ':' + game.drops;
     if (k !== aimKey || aimGame !== game) { aimKey = k; aimGame = game; aimPath = game.path(); }
     const p = aimPath, u = L.u, pts = p.pts;
-    const col = game.current === RAINBOW ? '#ffffff' : PALETTE[game.current][1];
-    // dots along the path, drifting outwards
-    const gap = 0.44, phase = (time * 1.6) % gap;
+    // slips of paper along the path, drifting outwards
+    const slip = sprite('slip', u * 0.13, u * 0.07, (b) => sheet(b, round(-u * 0.13 * dpr, -u * 0.07 * dpr, u * 0.26 * dpr, u * 0.14 * dpr, u * 0.07 * dpr), CREAM, 1.2 * dpr * u / 40, dpr));
+    const gap = 0.46, phase = (time * 1.6) % gap;
     let total = 0;
     for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    let d = 0.75 + phase, seg = 1, segStart = 0;
-    g.fillStyle = col;
-    while (d < total - 0.35 && seg < pts.length) {
+    let d = 1.55 + phase, seg = 1, segStart = 0;
+    while (d < total - 0.6 && seg < pts.length) {
       let l = Math.hypot(pts[seg][0] - pts[seg - 1][0], pts[seg][1] - pts[seg - 1][1]);
       while (d > segStart + l && seg < pts.length - 1) { segStart += l; seg++; l = Math.hypot(pts[seg][0] - pts[seg - 1][0], pts[seg][1] - pts[seg - 1][1]); }
       const k = l ? (d - segStart) / l : 0;
       const x = pts[seg - 1][0] + (pts[seg][0] - pts[seg - 1][0]) * k, y = pts[seg - 1][1] + (pts[seg][1] - pts[seg - 1][1]) * k;
-      const fade = 1 - (d / total) * 0.55;
-      g.globalAlpha = 0.9 * fade;
-      g.beginPath(); g.arc(X(x), Y(y), u * (0.12 - 0.04 * d / total), 0, Math.PI * 2); g.fill();
+      const fade = 1 - (d / total) * 0.35;
+      g.globalAlpha = fade;
+      put(g, slip, X(x), Y(y), 1 - 0.25 * d / total, Math.atan2(pts[seg][1] - pts[seg - 1][1], pts[seg][0] - pts[seg - 1][0]) || 0.0001);
       d += gap;
     }
     g.globalAlpha = 1;
     // the ghost
     const [r, c] = p.cell, gx = X(cellX(r, c)), gy = Y(cellY(r, shownTop));
     const pulse = 0.5 + 0.5 * Math.sin(time * 6);
-    g.fillStyle = game.current === RAINBOW ? 'rgba(255,255,255,.22)' : hexA(PALETTE[game.current][0], 0.45);
+    g.fillStyle = hexA(game.current === RAINBOW ? CREAM : PAPERS[game.current][1], 0.42);
     g.beginPath(); g.arc(gx, gy, u * 0.46, 0, Math.PI * 2); g.fill();
-    g.lineWidth = Math.max(2, u * 0.07); g.strokeStyle = `rgba(255,255,255,${0.7 + 0.3 * pulse})`;
+    g.lineWidth = Math.max(2, u * 0.07); g.strokeStyle = CREAM; g.globalAlpha = 0.75 + 0.25 * pulse;
     g.setLineDash([u * 0.16, u * 0.1]); g.lineDashOffset = -time * u * 0.6;
     g.beginPath(); g.arc(gx, gy, u * 0.46, 0, Math.PI * 2); g.stroke();
-    g.setLineDash([]); g.lineDashOffset = 0;
+    g.setLineDash([]); g.lineDashOffset = 0; g.globalAlpha = 1;
   }
 
   function drawCannon(g, game, time) {
     const u = L.u, cx = L.cannon.x, cy = L.cannon.y;
     const a = game.angle, rk = Math.max(0, 1 - (time - recoil) / 0.18), back = rk * u * 0.22;
-    // the barrel: a pearl tube pointing along the aim
-    g.save(); g.translate(cx, cy); g.rotate(-a);
-    const bl = u * 1.25, bw = u * 0.62;
-    const tube = g.createLinearGradient(0, -bw / 2, 0, bw / 2);
-    tube.addColorStop(0, '#3a2566'); tube.addColorStop(0.28, '#e8dcff'); tube.addColorStop(0.5, '#b39ae6'); tube.addColorStop(1, '#2a1a52');
-    g.fillStyle = tube; rr(g, -back, -bw / 2, bl, bw, bw * 0.3); g.fill();
-    g.strokeStyle = 'rgba(25,12,55,.7)'; g.lineWidth = Math.max(1, u * 0.04); g.stroke();
-    g.fillStyle = '#ffd86b'; g.fillRect(bl - back - u * 0.16, -bw / 2, u * 0.1, bw);
-    g.restore();
+    // the barrel along the aim, the dome over its root
+    const z = u / 40 * dpr, half = u * 1.45;
+    const barrel = sprite('barrel', half, u * 0.65, (b) => {
+      const p = new Path2D();
+      p.moveTo(0, -13 * z); p.lineTo(34 * z, -13 * z); p.quadraticCurveTo(44 * z, -14 * z, 52 * z, -22 * z); p.lineTo(52 * z, 22 * z); p.quadraticCurveTo(44 * z, 14 * z, 34 * z, 13 * z); p.lineTo(0, 13 * z); p.closePath();
+      sheet(b, p, '#f7bd2b', 4 * z, dpr); sheet(b, round(48 * z, -25 * z, 9 * z, 50 * z, 4.5 * z), CREAM, 2.5 * z, dpr); sheet(b, round(27 * z, -15 * z, 6 * z, 30 * z, 3 * z), CREAM, 1.5 * z, dpr);
+    });
+    put(g, barrel, cx - Math.cos(a) * back, cy + Math.sin(a) * back, 1, -a || 0.0001);
+    put(g, sprite('dome', u * 1.17, u * 1.17, (b) => {
+      const arch = (r) => { const p = new Path2D(); p.arc(0, 38 * z, r, Math.PI, 0); p.closePath(); return p; };
+      sheet(b, arch(40 * z), CORAL, 5 * z, dpr); sheet(b, arch(29 * z), '#f6b79c', 1.5 * z, dpr); sheet(b, round(-46 * z, 33 * z, 92 * z, 13 * z, 6.5 * z), CREAM, 3 * z, dpr);
+    }), cx, cy);
     // the bubble in the cannon (it pops up after a shot)
     const load = Math.min(1, (time - recoil) / 0.22);
     if (game.state !== 'won' && game.state !== 'failed') drawBubble(g, game.current, cx, cy, 0.4 + 0.6 * easeOut(load));
     // the next one in its cup; a rainbow shines; a swap spins
     const sw = Math.min(1, (time - swapAt) / 0.2);
-    const nk = 0.72 * (0.5 + 0.5 * easeOut(sw));
+    const nk = 0.8 * (0.5 + 0.5 * easeOut(sw));
     if (game.next !== undefined && !game.over) drawBubble(g, game.next, L.nextAt.x, L.nextAt.y, nk);
     if (game.next === RAINBOW || game.current === RAINBOW) {
       const age = time - rainbowAt, at = game.next === RAINBOW ? L.nextAt : L.cannon;
       for (let k = 0; k < 6; k++) {
         const an = time * 1.8 + k * Math.PI / 3, rad = u * (0.62 + 0.06 * Math.sin(time * 5 + k));
-        g.fillStyle = PALETTE[k % 5][1]; g.globalAlpha = 0.85;
-        star(g, at.x + Math.cos(an) * rad, at.y + Math.sin(an) * rad, u * (0.08 + (age < 0.6 ? 0.1 * (1 - age / 0.6) : 0)));
+        g.fillStyle = PAPERS[k][1];
+        twinkle(g, at.x + Math.cos(an) * rad, at.y + Math.sin(an) * rad, u * (0.08 + (age < 0.6 ? 0.1 * (1 - age / 0.6) : 0)));
       }
-      g.globalAlpha = 1;
     }
     // the lamps: misses before the ceiling comes down
     const n = game.lamps, lit = game.misses, lx = cx + u * 1.5, ly = cy + u * 0.62;
-    for (let i = 0; i < n; i++) {
-      const x = lx + i * u * 0.34, y = ly;
-      const on = i < lit;
-      g.fillStyle = on ? '#ff5470' : 'rgba(255,255,255,.14)';
-      g.beginPath(); g.arc(x, y, u * 0.12, 0, Math.PI * 2); g.fill();
-      if (on && i === lit - 1 && lit === n - 1) { g.strokeStyle = `rgba(255,84,112,${0.4 + 0.4 * Math.sin(time * 8)})`; g.lineWidth = u * 0.04; g.beginPath(); g.arc(x + u * 0.34, y, u * 0.17, 0, Math.PI * 2); g.stroke(); }
-      if (on) { g.fillStyle = 'rgba(255,220,230,.8)'; g.beginPath(); g.arc(x - u * 0.035, y - u * 0.04, u * 0.04, 0, Math.PI * 2); g.fill(); }
-    }
+    const wide = (n - 1) * u * 0.34 + u * 0.5;
+    put(g, sprite('lamps' + n, wide / 2, u * 0.235, (b) => {
+      sheet(b, round(-wide / 2 * dpr, -9.5 * z, wide * dpr, 19 * z, 9.5 * z), CREAM, 2 * z, dpr);
+      b.fillStyle = '#c4d9dc'; for (let i = 0; i < n; i++) b.fill(circle((i - (n - 1) / 2) * 0.34 * u * dpr, 0, 4.6 * z));
+    }), lx + (n - 1) * u * 0.17, ly);
+    const lamp = sprite('lamp', u * 0.12, u * 0.12, (b) => sheet(b, circle(0, 0, 4.7 * z), '#e2483d', z, dpr));
+    for (let i = 0; i < lit; i++) put(g, lamp, lx + i * u * 0.34, ly);
+    if (lit === n - 1) { g.strokeStyle = '#e2483d'; g.globalAlpha = 0.5 + 0.5 * Math.sin(time * 8); g.lineWidth = u * 0.05; g.beginPath(); g.arc(lx + lit * u * 0.34, ly, u * 0.15, 0, TAU); g.stroke(); g.globalAlpha = 1; }
   }
 
   function drawParticles(g, dt) {
@@ -457,7 +405,9 @@ export function createView() {
       }
       p.vy += (p.kind === 2 ? 0 : 14) * dt; p.x += p.vx * dt; p.y += p.vy * dt;
       g.fillStyle = p.c; g.globalAlpha = 1 - k * k;
-      g.beginPath(); g.arc(X(p.x), Y(p.y), u * p.r * (1 - k * 0.5), 0, Math.PI * 2); g.fill();
+      // a scrap of paper, turning
+      const q = u * p.r * (1 - k * 0.4), a = p.turn + p.t * 7, co = Math.cos(a) * q, si = Math.sin(a) * q, x = X(p.x), y = Y(p.y);
+      g.beginPath(); g.moveTo(x + co * 1.5, y + si * 1.5); g.lineTo(x - si, y + co); g.lineTo(x - co * 1.2, y - si * 1.2); g.lineTo(x + si, y - co); g.fill();
     }
     g.globalAlpha = 1;
   }
@@ -467,19 +417,35 @@ export function createView() {
     const u = L.u, y = Math.min(L.h - u * 0.9, L.cannon.y + u * 1.9), k = Math.sin(time * 2.2);
     const x = L.cannon.x + k * u * 1.6;
     g.globalAlpha = 0.85;
-    g.strokeStyle = '#ffffff'; g.lineWidth = Math.max(2, u * 0.08); g.lineCap = 'round';
+    g.strokeStyle = CREAM; g.lineWidth = Math.max(2, u * 0.08); g.lineCap = 'round';
     for (const s of [-1, 1]) {
       const ax = L.cannon.x + s * u * 2.7;
       g.beginPath(); g.moveTo(ax - s * u * 0.3, y - u * 0.28); g.lineTo(ax, y); g.lineTo(ax - s * u * 0.3, y + u * 0.28); g.stroke();
     }
-    const fg = g.createRadialGradient(x, y, 0, x, y, u * 0.5);
-    fg.addColorStop(0, 'rgba(255,255,255,.95)'); fg.addColorStop(0.6, 'rgba(255,255,255,.55)'); fg.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = fg; g.beginPath(); g.arc(x, y, u * 0.5, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = 0.95;
+    put(g, sprite('finger', u * 0.4, u * 0.4, (b) => { const r = u * 0.4 * dpr; sheet(b, circle(0, 0, r), CREAM, 3 * dpr * u / 40, dpr); b.fillStyle = '#c4d9dc'; b.fill(circle(0, 0, r * 0.55)); }), x, y);
     g.globalAlpha = 1;
   }
 
+  // ---------- the home screen ----------
+  // a bunch of big bubbles between the name and the play button; on a low screen — two smaller ones beside the button.
+  // (y0, y1: the free height, CSS pixels)
+  function layoutHome(y0, y1) {
+    const ROWS = [[0, 1, 2, 3], [4, 5, 0], [2, 1]];
+    let r = Math.min((y1 - y0) / 6, L.w / 10.4, 62), at = [L.w / 2], cy = (y0 + y1) / 2;
+    if (r < 20) { r = Math.min(L.h * 0.085, L.w * 0.032); at = [L.w * 0.19, L.w * 0.81]; cy = L.h * 0.52; }
+    if (r !== nest.r) for (const k of [...sprites.keys()]) if (typeof k === 'number' && k < 0) sprites.delete(k);
+    nest.r = r; nest.list.length = 0;
+    for (const x of at) ROWS.forEach((row, j) => row.forEach((v, i) => nest.list.push({ v, x: x + (i - (row.length - 1) / 2) * r * 2, y: cy + (j - 1) * r * 1.732 })));
+  }
+  function drawHome(c, time) {
+    const g = c.ctx;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.W, c.H); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    nest.list.forEach((b, i) => put(g, bubbleOf(b.v, nest.r), b.x, b.y + Math.sin(time * 1.5 + b.x * 0.012) * nest.r * 0.09, 1, Math.sin(time * 1.1 + i * 1.7) * 0.07 || 0.0001));
+  }
+
   return {
-    L, layout, draw, onEvents, busy, clear,
+    L, layout, draw, setScene, layoutHome, drawHome, onEvents, busy, clear,
     set onLand(fn) { onLand = fn; },
     // the cup of the next bubble: a tap there swaps
     onNext: (px, py) => Math.hypot(px - L.nextAt.x, py - L.nextAt.y) < L.nextAt.r,
@@ -489,7 +455,7 @@ export function createView() {
 }
 
 function easeOut(k) { return 1 - (1 - k) * (1 - k); }
-function star(g, x, y, r) {
+function twinkle(g, x, y, r) {
   g.beginPath();
   for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rad = i % 2 ? r * 0.38 : r; g.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
   g.closePath(); g.fill();

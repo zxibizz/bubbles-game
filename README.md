@@ -28,9 +28,9 @@ the name, the look and the levels are this game's own.
 
 - `public/` — the game, served as it is (no build step):
   - `core.js` — the rules (the honeycomb, the shot's path, pops, falls, lamps, stars), `hex.js` — the honeycomb's
-    shape, `levels.js` — the levels (shapes painted in small groups from a seed), `bot.js` — the bot (tests, the menu's
-    demo, `?bot`);
-  - `view.js` — the layout and the drawing, `sounds.js` — the sounds (`sfx/*.wav`, `CREDITS.md`), `client.js` —
+    shape, `levels.js` — the levels (shapes painted in small groups from a seed), `bot.js` — the bot (tests, `?bot`);
+  - `paper.js` — the cut paper: sheets with shadows, the bubbles with their sea creatures, the sea floor, the name;
+    `view.js` — the layout and the drawing, `sounds.js` — the sounds (`sfx/*.wav`, `CREDITS.md`), `client.js` —
     screens and input; `lang.js` and `lang/<code>.js` — the game's words in 13 languages; `hubnav.js` — "back" inside
     the hub (a copy, the same in every game);
   - `version.js`, `sw.js` — the version and the offline cache (`tools/release.mjs` writes both);

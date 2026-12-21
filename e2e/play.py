@@ -1,6 +1,6 @@
 """The game in Chromium: pwpy e2e/play.py [game-kit checkout]
 
-- the home screen with the bot's demo behind it; play starts the first level, the cannon aiming;
+- the home screen with its bunch of bubbles; play starts the first level, the cannon aiming;
 - a finger turns the cannon by its sideways movement from wherever it goes down (under the cannon, off the field),
   letting go shoots; a tap on the next bubble's cup swaps the two and does not shoot;
 - the recordings load and decode; the levels sheet shows every level, the locked ones locked;

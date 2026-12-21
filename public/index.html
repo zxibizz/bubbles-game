@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#1c1440">
+<meta name="theme-color" content="#154768">
 <meta name="description" content="">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,17 +18,19 @@
 <link rel="stylesheet" href="kit/ui.css">
 <style>
   /* the game's colours and its own screens; the shell's rules are in kit/ui.css */
-  :root { --bg: #1c1440; --glass: rgba(250, 246, 255, .95); --ink: #241a3d; --cta: #ffc93c; --cta-edge: #c98a00; --accent: #8a5cf0; }
-  /* buttons and pills over the game: deep violet glass in a pearl rim, like the field */
-  .hud .ib.solid, .hud .pill, #home .ib.solid:not(.upd), #home .pill {
-    background: linear-gradient(#4a3388, #33246a 45%, #1d1444); color: #f6efff;
-    box-shadow: inset 0 0 0 2px #b9a3ee, inset 0 4px 0 rgba(255, 255, 255, .12), 0 3px 0 rgba(0, 0, 0, .35), 0 6px 14px rgba(0, 0, 0, .3); }
-  #home h1 { margin: 7vh 0 0; font-size: clamp(34px, min(14vw, 15vh), 96px); white-space: nowrap; font-weight: 900; letter-spacing: -.02em; color: #fff;
-    text-shadow: 0 .05em 0 #d9c8ff, 0 .1em 0 #8a5cf0, 0 .15em 0 #3a2172, 0 .22em .35em rgba(6, 0, 20, .7); }
-  #home .row { margin-top: 14px; }
-  #home .cta { margin: auto; translate: 0 2vh; }
-  #home .under { margin-bottom: 9vh; }
-  @media (max-height: 460px) { #home h1 { margin-top: 1vh; } #home .cta { translate: none; } #home .under { margin-bottom: 2vh; } }
+  :root { --bg: #154768; --glass: rgba(255, 250, 240, .98); --ink: #1d3f63; --cta: #f7b32b; --cta-ink: #3d2a00; --cta-edge: #c07c00; --accent: #2f8fae;
+    --lift: 0 2px 0 rgba(6, 24, 48, .16), 1px 5px 11px rgba(6, 24, 48, .38); }
+  .screen.tint { background: rgba(8, 36, 60, .5); }
+  /* buttons and pills over the game: cut from cream paper */
+  .hud .ib.solid, .hud .pill, #home .ib.solid:not(.upd), #home .pill { background: #fffaf0; color: var(--ink); box-shadow: var(--lift); }
+  /* the name is drawn (nameCanvas in paper.js) at the size set here */
+  #home h1 { pointer-events: none; margin: 5vh 0 0; font-size: clamp(34px, min(calc(112vw / var(--n, 7)), 12vh), 92px); line-height: 1; white-space: nowrap; }
+  #home h1 canvas { position: static; }
+  #home .cta { margin: auto 0 0; }
+  #home .ver { color: #7d5a2a; opacity: .8; }
+  #home .row { margin-top: 3.4vh; }
+  #home .under { margin-bottom: 7vh; }
+  @media (max-height: 460px) { #home h1 { margin-top: 0; } #home .row { margin-top: 10px; } #home .under { margin-bottom: 0; } }
   .hud { justify-content: space-between; }
   .hud .mid { display: flex; gap: 8px; margin-right: auto; }
   .gold { color: #ffbf1f; }
@@ -38,7 +40,7 @@
   .stars .on:nth-child(2) { animation-delay: .25s; } .stars .on:nth-child(3) { animation-delay: .5s; }
   @keyframes bn-star { from { transform: scale(.2) rotate(-40deg); opacity: 0; } }
   .lvl-title { font-size: 30px; font-weight: 900; display: flex; align-items: center; gap: 8px; }
-  .broken { font-size: 64px; color: #8a5cf0; animation: bn-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+  .broken { font-size: 64px; color: #e98a6a; animation: bn-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
   @keyframes bn-pop { from { transform: scale(.3); opacity: 0; } }
   /* the levels sheet */
   .levels-sheet .card { width: min(420px, 100%); max-height: calc(var(--app-h, 100dvh) - var(--top) - var(--bottom) - 24px); }
@@ -75,10 +77,10 @@
     </span>
   </div>
   <h1 data-t="app.name">Bubbles</h1>
+  <button class="cta" id="btnPlay" data-t-aria="kit.play"><svg><use href="#i-play"/></svg></button>
   <div class="row">
     <span class="pill num" data-t-aria="a11y.stars"><svg class="gold"><use href="#i-star"/></svg><span id="starsN">0</span></span>
   </div>
-  <button class="cta" id="btnPlay" data-t-aria="kit.play"><svg><use href="#i-play"/></svg></button>
   <div class="row under">
     <button class="ib solid" id="btnLevels" data-t-aria="a11y.levels"><svg><use href="#i-grid"/></svg></button>
   </div>

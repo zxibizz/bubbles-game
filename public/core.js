@@ -186,14 +186,13 @@ export function settle(g, r, c, color, pick = () => 0) {
 }
 
 // ---------- a level being played ----------
-// options: endless — the menu's demo (never ends, a cleared field starts over); def — a level of one's own (tests)
+// options: def — a level of one's own (tests)
 export class Game {
-  constructor(level, seed = 1, { endless = false, def = LEVELS[level] } = {}) {
+  constructor(level, seed = 1, { def = LEVELS[level] } = {}) {
     this.level = level;
     this.def = def;
     const levelDef = def;
     this.rand = rng(seed);
-    this.endless = endless;
     this.grid = parse(levelDef.rows);
     this.lamps = levelDef.lamps || 6;         // misses before the ceiling comes down
     this.pity = levelDef.pity || 3;           // misses in a row before a rainbow bubble
@@ -279,7 +278,6 @@ export class Game {
       this.grid.forEach((row, rr) => row.forEach((v, cc) => { if (v !== EMPTY) rest.push({ v, x: cellX(rr, cc), y: cellY(rr, top) }); }));
       if (rest.length) this.events.push({ type: 'fall', list: rest, after: 1 });
       this.grid = [];
-      if (this.endless) { this.restart(); return; }
       this.state = 'won'; this.over = true;
       this.events.push({ type: 'won', stars: this.stars });
       return;
@@ -293,17 +291,10 @@ export class Game {
     for (let i = 0; i < this.queue.length; i++) if (this.queue[i] !== RAINBOW && !cs.includes(this.queue[i])) this.queue[i] = this.newColor();
     if (reward && !this.queue.includes(RAINBOW)) { this.queue[1] = RAINBOW; this.events.push({ type: 'rainbow' }); }
     if (lowest(this.grid) + this.drops >= LIMIT) {
-      if (this.endless) { this.restart(); return; }
       this.state = 'failed'; this.over = true;
       this.events.push({ type: 'failed' });
       return;
     }
     this.state = 'aim';
-  }
-  restart() {
-    this.grid = parse(this.def.rows); this.drops = 0; this.misses = 0; this.streak = 0;
-    this.queue = [this.newColor(), this.newColor()];
-    this.state = 'aim';
-    this.events.push({ type: 'restart' });
   }
 }

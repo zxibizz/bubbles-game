@@ -21,6 +21,7 @@ import { Game, parse, MIN_ANGLE, rng, RAINBOW } from './core.js';
 import { LEVELS } from './levels.js';
 import { botChoose } from './bot.js';
 import { createView, paintThumb, STEP } from './view.js';
+import { nameCanvas } from './paper.js';
 import { sfx } from './sounds.js';
 
 addIcons({
@@ -46,7 +47,7 @@ if (query.has('level')) progress.at = Math.max(0, Math.min(LEVELS.length - 1, Nu
 
 // ---------- the game ----------
 // home; play; pause; won and failed: the end, the card is coming or shown
-let mode = 'home', game = null, demo = null, time = 0, endAt = 0, keys = 0, queued = false;
+let mode = 'home', game = null, time = 0, endAt = 0, keys = 0, queued = false;
 let drag = null;   // { id, x0, a0, t0, moved, mouse }
 
 // ---------- screen ----------
@@ -60,7 +61,22 @@ function resize() {
   c = makeCanvas(document.body, c, density);
   back = makeCanvas(document.body, back, { ...density, id: 'back' });   // (the first time it goes first in the page: under)
   view.layout(c, win, back);
+  layHome();
   fresh = true;
+}
+// the name: drawn as cut paper, its size from the styles by the number of its letters
+{
+  const h = document.querySelector('#home h1'), name = t('app.name');
+  h.style.setProperty('--n', Math.max(6, [...name].reduce((n, ch) => n + (ch > '\u2e7f' ? 1.4 : 1), 0))); h.setAttribute('aria-label', name);
+  h.replaceChildren(document.createElement('canvas'));
+}
+// the home screen: the name and the bubbles between it and the play button
+function layHome() {
+  if ($('home').hidden) return;
+  const h = document.querySelector('#home h1'), st = getComputedStyle(h);
+  nameCanvas(h.firstChild, t('app.name'), parseFloat(st.fontSize), st.fontFamily, c.dpr);
+  const o = c.cv.getBoundingClientRect().top;
+  view.layoutHome(h.getBoundingClientRect().bottom - o, $('btnPlay').getBoundingClientRect().top - o);
 }
 initShell({ resize });
 const perf = perfStrip();
@@ -70,41 +86,38 @@ function hud() {
   if ($('hudLevel').textContent !== lv) $('hudLevel').textContent = lv;
 }
 view.onLand = (i, x) => { if (mode !== 'home') sfx.land(i, 0, x); };
-function events(g, sound) {
+function events(g) {
   view.onEvents(g, g.events, time);
-  if (sound) {
-    let pops = 0, popped = false;
-    for (const e of g.events) if (e.type === 'pop' || e.type === 'boom') popped = true;
-    for (const e of g.events) {
-      switch (e.type) {
-        case 'fire': sfx.shoot(); break;
-        case 'wall': sfx.wall(e.x); break;
-        case 'stick': if (!popped) sfx.stick(e.x); break;
-        case 'pop': if (pops < 14) sfx.pop(pops, e.step * STEP, e.x); pops++; break;
-        case 'boom': sfx.boom(e.step * STEP); break;
-        case 'fall': { const n = e.list.length; setTimeout(() => { if (mode === 'play' || mode === 'won') sfx.fall(n); }, ((e.after + 1) * STEP + 0.05) * 1000); break; }
-        case 'cascade': if (e.popped + e.fell >= 10) sfx.cheer(e.popped + e.fell); break;
-        case 'rainbow': sfx.rainbow(); break;
-        case 'swap': sfx.swap(); break;
-        case 'lamp': sfx.lamp(e.n, g.lamps); break;
-        case 'drop': sfx.ceiling(); break;
-        case 'failed': mode = 'failed'; endAt = time; drag = null; sfx.failed(); break;
-        case 'won': mode = 'won'; endAt = time; drag = null; sfx.won(); finish(); break;
-      }
+  let pops = 0, popped = false;
+  for (const e of g.events) if (e.type === 'pop' || e.type === 'boom') popped = true;
+  for (const e of g.events) {
+    switch (e.type) {
+      case 'fire': sfx.shoot(); break;
+      case 'wall': sfx.wall(e.x); break;
+      case 'stick': if (!popped) sfx.stick(e.x); break;
+      case 'pop': if (pops < 14) sfx.pop(pops, e.step * STEP, e.x); pops++; break;
+      case 'boom': sfx.boom(e.step * STEP); break;
+      case 'fall': { const n = e.list.length; setTimeout(() => { if (mode === 'play' || mode === 'won') sfx.fall(n); }, ((e.after + 1) * STEP + 0.05) * 1000); break; }
+      case 'cascade': if (e.popped + e.fell >= 10) sfx.cheer(e.popped + e.fell); break;
+      case 'rainbow': sfx.rainbow(); break;
+      case 'swap': sfx.swap(); break;
+      case 'lamp': sfx.lamp(e.n, g.lamps); break;
+      case 'drop': sfx.ceiling(); break;
+      case 'failed': mode = 'failed'; endAt = time; drag = null; sfx.failed(); break;
+      case 'won': mode = 'won'; endAt = time; drag = null; sfx.won(); finish(); break;
     }
   }
   g.events.length = 0;
 }
 
-// The bot's hand: it picks a shot, turns the cannon there at a finger's pace, waits a moment and shoots (the menu's
-// demo, ?bot).
-function botHand(skill = 1, steps = 150) {
+// The bot's hand: it picks a shot, turns the cannon there at a finger's pace, waits a moment and shoots (?bot).
+function botHand() {
   let target = null, wait = 0, rand = rng(7), of = null;
   return (g, dt) => {
     if (of !== g) { of = g; target = null; }
     if (g.state !== 'aim') { target = null; return; }
     if (target === null) {
-      const m = botChoose(g, rand, skill, steps);
+      const m = botChoose(g, rand, 1, 150);
       if (m.swap) g.swap();
       target = m.angle; wait = 0.35;
     }
@@ -115,12 +128,7 @@ function botHand(skill = 1, steps = 150) {
     if (wait <= 0) { g.fire(); target = null; }
   };
 }
-const botPlay = botHand(1), demoPlay = botHand(0.8, 60);   // (the demo thinks less: no hitch on a slow phone's menu)
-// the menu's demo: the bot plays the level the play button starts, round and round
-function demoGame() {
-  if (!demo || demo.level !== progress.at) demo = new Game(progress.at, 5 + Math.floor(time), { endless: true });
-  return demo;
-}
+const botPlay = botHand();
 
 loop((dt, now) => {
   const t0 = performance.now();
@@ -132,22 +140,16 @@ loop((dt, now) => {
       if (queued && game.state === 'aim') { queued = false; game.fire(); }
     }
     game.advance(dt);
-    events(game, true);
+    events(game);
     hud();
     if (mode === 'won' && time - endAt > WON_CARD && $('won').hidden) showWon();
     if (mode === 'failed' && time - endAt > FAILED_CARD && $('failed').hidden) showFailed();
-  } else if (mode === 'home') {
-    const d = demoGame();
-    demoPlay(d, dt);
-    d.advance(dt);
-    events(d, false);
   }
   if (mode === 'pause' && !view.busy(time) && !perf && !fresh) return;   // nothing moves
-  const g = mode === 'home' ? demo : game;
-  if (!g) return;
   fresh = false;
   const hint = mode === 'play' && game.level === 0 && totalStars() === 0 && game.shots < 2 && !drag;
-  view.draw(c, g, { time, hint, aim: mode !== 'home', dim: mode === 'home' ? 0.55 : 0 });
+  if (mode === 'home') view.drawHome(c, time);
+  else view.draw(c, game, { time, hint });
   if (perf) perf.draw(c.ctx, c.W, c.H, c.dpr, `v${VERSION} ${c.dpr.toFixed(2)}x`);
   const work = performance.now() - t0;
   if (perf) perf.frame(now, work);
@@ -219,6 +221,8 @@ function showHome() {
   show('home');
   $('starsN').textContent = String(totalStars());
   view.clear();
+  view.setScene('home');
+  layHome();
   updateHome();
 }
 function startLevel(i) {
@@ -227,6 +231,7 @@ function startLevel(i) {
   game = new Game(i, newSeed());
   progress.at = i; saveProgress();
   view.clear();
+  view.setScene('play');
   hud();
   show(null);
 }
