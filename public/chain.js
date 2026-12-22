@@ -8,7 +8,7 @@
 // balls before the gap rolls back to the body by itself.
 //
 // The spring: popped balls unwind it (chain reactions more). While it is wound, new balls come out of the groove's
-// start; when it runs down, the tail comes out last. No balls left after that — won; the head at the groove's end —
+// start, the quicker the shorter the toy is; when it runs down, the tail comes out last. No balls left after that — won; the head at the groove's end —
 // failed. Some balls carry a bonus for a while: slow, back, bomb, rainbow.
 import { LEVELS, makeTrack, W, H, CANNON } from './tracks.js';
 
@@ -190,17 +190,28 @@ export class ToyGame {
       if (head.s < this.rushTo) return Math.max(this.def.speed, RUSH * Math.min(1, (this.rushTo - head.s) / 4 + 0.15));
       this.rushTo = 0;
     }
-    let v = this.def.speed;
+    let v = this.def.speed, k = this.haste();
     if (head.s > DANGER * L) v *= DANGER_SPEED;
     if (this.slowT > 0) v *= SLOW;
     // a long way behind the rest: hurry
     for (let i = this.items.length - 1; i > 0; i--) {
       const a = this.items[i - 1], b = this.items[i];
       if (touching(a, b)) continue;
-      if (a.kind !== 'head') v *= 1 + Math.min(8, Math.max(0, a.s - b.s - 4)) * 0.5;
+      if (a.kind !== 'head') k = Math.max(k, 1 + Math.min(8, Math.max(0, a.s - b.s - 4)) * 0.5);
       break;
     }
-    return v;
+    return v * k;
+  }
+  // the spring hurries a short toy: how many times quicker than its speed the last piece goes. fill — the share of the
+  // groove the toy is to take up, rush — the most it hurries; at the fill and beyond, by the chest and with the spring
+  // run down — 1, no hurry
+  haste() {
+    const items = this.items, L = this.track.length, { fill = 0, rush = 1 } = this.def;
+    if (this.spring <= 0 || !fill || items[0].s > DANGER * L) return 1;
+    let i = items.length - 1;
+    while (i > 0 && touching(items[i - 1], items[i])) i--;   // the front of the piece that drives
+    const short = Math.max(0, Math.min(1, 1 - items[i].s / (fill * L)));
+    return 1 + (rush - 1) * short * (2 - short);
   }
   drive() {
     const items = this.items, n = items.length, last = items[n - 1];

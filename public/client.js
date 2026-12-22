@@ -99,7 +99,7 @@ function hud(dt = 0) {
 }
 view.onHop = (n) => sfx.hop(n);
 view.onChomp = (n) => sfx.chomp(n);
-let rolledAt = -9, tockAt = 0;
+let rolledAt = -9, tockAt = 0, tickAt = 0;
 const flying = new Map();   // the shots of the last frame: a turn of dx is a knock on the wall
 function events(g) {
   view.onEvents(g, g.events, time);
@@ -123,6 +123,8 @@ function events(g) {
   g.events.length = 0;
   for (const s of g.shots) { const was = flying.get(s.id); if (was !== undefined && was * s.dx < 0) sfx.wall(s.x); flying.set(s.id, s.dx); }
   if (!g.shots.length) flying.clear();
+  // the spring hurries a short toy: its ticks run, softly
+  if (!g.over && g.time > 3 && time > tickAt) { const k = g.haste(); if (k > 3) { tickAt = time + Math.max(0.11, 0.8 / k); sfx.tick(); } }
   // a clock by the chest, quicker as the toy comes nearer
   if (g.danger > 0 && !g.over && time > tockAt) { tockAt = time + 0.85 - 0.5 * g.danger; sfx.tock(g.danger); }
 }
@@ -250,7 +252,7 @@ function startLevel(i) {
   progress.at = i; saveProgress();
   view.clear();
   view.setScene('play', game);
-  rolledAt = -9; flying.clear(); shownSpring = 1; paintedSpring = -1;
+  rolledAt = -9; tockAt = tickAt = 0; flying.clear(); shownSpring = 1; paintedSpring = -1;
   show(null);
   hud();
 }

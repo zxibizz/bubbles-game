@@ -456,8 +456,14 @@ export function chest(ctx, r, { open = 0, shake = 0 } = {}) {
 }
 
 // ---- the box the toy drives out of ----
-// about 4.4 r wide, seen from above; it covers the start of the groove, its dark gate towards `angle`
-export function box(ctx, r, { angle = 0 } = {}) {
+// key: false — without the key on the label (boxKey, to be drawn turning).
+// About 4.4 r wide, seen from above; it covers the start of the groove, its dark gate towards `angle`
+export function boxKey(ctx, r) {
+  const K = new Path2D(); ctx.fillStyle = CREAM;
+  for (const s of [-1, 1]) { K.addPath(oval(s * r * 0.36, -r * 0.32, r * 0.35, r * 0.3)); K.addPath(oval(s * r * 0.38, -r * 0.32, r * 0.16, r * 0.13)); }
+  ctx.fill(K, 'evenodd'); ctx.fill(round(-r * 0.12, -r * 0.42, r * 0.24, r * 1.22, r * 0.06)); ctx.fill(round(-r * 0.1, r * 0.42, r * 0.4, r * 0.28, r * 0.05));
+}
+export function box(ctx, r, { angle = 0, key = true } = {}) {
   const k = scaleOf(ctx), W = 1.95 * r;
   ctx.save();
   ctx.save(); ctx.rotate(angle);
@@ -480,9 +486,7 @@ export function box(ctx, r, { angle = 0 } = {}) {
   // the label: a key
   shadow(ctx, circle(0, 0, r * 1.05), r * k * 0.2, r * k * 0.08, 0.3);
   ctx.fillStyle = BRASS[3]; ctx.fill(circle(0, 0, r * 1.14)); ctx.fillStyle = bulge(ctx, 0, 0, r * 1.2, ENAMEL.red); ctx.fill(circle(0, 0, r * 1.08));
-  ctx.save(); ctx.rotate(-0.6); ctx.fillStyle = CREAM; const K = new Path2D();
-  for (const s of [-1, 1]) { K.addPath(oval(s * r * 0.36, -r * 0.32, r * 0.35, r * 0.3)); K.addPath(oval(s * r * 0.38, -r * 0.32, r * 0.16, r * 0.13)); }
-  ctx.fill(K, 'evenodd'); ctx.fill(round(-r * 0.12, -r * 0.42, r * 0.24, r * 1.22, r * 0.06)); ctx.fill(round(-r * 0.1, r * 0.42, r * 0.4, r * 0.28, r * 0.05)); ctx.restore();
+  if (key) { ctx.save(); ctx.rotate(-0.6); boxKey(ctx, r); ctx.restore(); }
   ctx.restore();
 }
 

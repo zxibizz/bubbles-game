@@ -96,6 +96,7 @@ export const sfx = {
   },
   // the spring has run down: ticks slower and slower
   springOut() { let at = 0; for (let k = 0; k < 6; k++) { play('swap', { rate: 1.1 - k * 0.1, vol: 0.5, delay: at, lp: 2600 }); at += 0.05 + k * 0.035; } note(392, { type: 'sine', vol: 0.09, dur: 0.5, to: 196 }); },
+  tick() { play('swap', { rate: 1.25 * vary(0.04), vol: 0.1, lp: 2200 }); },   // (nothing stands in: too small a sound)
   tock(k) { if (!play('wall', { rate: 0.6 + k * 0.25, vol: 0.25 + 0.3 * k, lp: 1600 })) knock(0.2, { f: 220 }); },
   hop(n) { play('plop', { rate: 0.8 + n * 0.1, vol: 0.5, lp: 2600 }); note(semi(262, n * 3), { type: 'sine', vol: 0.12, dur: 0.24, to: semi(262, n * 3 + 9) }); },
   chomp(n) { if (n === 0) play('ceiling', { vol: 0.7, rate: 1.1, lp: 2200 }); play('stick', { rate: 0.8 + (n % 2) * 0.15, vol: 0.6, lp: 2200 }); },

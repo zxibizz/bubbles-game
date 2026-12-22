@@ -5,7 +5,8 @@ The scenes run at the same time, a page each:
   the recordings decode; the pause and a lost focus stop the toy; the map shows six levels, five of them locked;
 - bot: ?bot passes level 1: the card with the stars, the next level opens;
 - failed: nobody shoots: the toy reaches the chest, the card, once more;
-- sizes: the field fits phones upright and on their side, a tablet and a desktop.
+- sizes: the field fits phones upright and on their side, a tablet and a desktop; on phones neither the box nor the head
+  gets under the buttons of the top row on any level.
 The shell itself (offline, update, iPhone window, languages) is checked by game-kit's e2e/shell.py.
 Screenshots: ~/tmp/e2e/bubbles/.
 """
@@ -127,12 +128,27 @@ async def sizes(c, b, base):
         await size(c, b, base, *one)
 
 
+async def top_row(c, b, base, w, h):
+    ctx, page = await open_page(b, base, '', w, h)
+    low = await page.evaluate('''() => { const B = __bubbles, out = [];
+      for (let i = 0; i < 6; i++) {
+        B.startLevel(i);
+        const bar = Math.max(...['btnPause', 'hudSpring'].map((id) => document.getElementById(id).getBoundingClientRect().bottom)), L = B.L, t = B.game.track, g = B.view.gate;
+        let y = g.y - 1.03 * g.k;   // the box; the head with its tuft or horns is a unit high above its middle
+        for (let s = 1; s <= t.length; s += 0.1) y = Math.min(y, t.at(s).y - 1);
+        out.push(Math.round(L.fy + y * L.u - bar));
+      }
+      return out; }''')
+    c.ok(min(low) >= 0, f'{w}x{h}: the box and the head are below the top row on every level (px to spare: {low})')
+    await ctx.close()
+
+
 async def main():
     c = Check('bubbles: play')
     with serve(GAME) as base:
         async with async_playwright() as p:
             b = await p.chromium.launch()
-            await asyncio.gather(*(scene(c, b, base) for scene in (touch, bot, failed, sizes)))
+            await asyncio.gather(*(scene(c, b, base) for scene in (touch, bot, failed, sizes)), top_row(c, b, base, 390, 844), top_row(c, b, base, 360, 640))
             c.ok(not errors, 'no errors on the page: ' + '; '.join(errors[:3]))
             await b.close()
     c.done()

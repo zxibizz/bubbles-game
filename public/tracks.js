@@ -66,12 +66,12 @@ function serpentine(rows, from, to, wave = 0) {
   });
   return pts;
 }
-// columns from left to right, the first one coming down from above the field
+// columns from left to right, the first one coming down out of the box (all of it lower than the buttons of the top row)
 function columns(xs, top, bottom, to) {
   const r = (xs[1] - xs[0]) / 2, pts = [];
   xs.forEach((x, i) => {
     const dir = i % 2 ? -1 : 1;
-    const a = i === 0 ? -1 : dir > 0 ? top + r : bottom - r, b = i === xs.length - 1 ? to : dir > 0 ? bottom - r : top + r;
+    const a = i === 0 ? 1.05 : dir > 0 ? top + r : bottom - r, b = i === xs.length - 1 ? to : dir > 0 ? bottom - r : top + r;
     const steps = Math.max(2, Math.ceil(Math.abs(b - a) / 1.4));
     for (let k = 0; k <= steps; k++) pts.push([x, a + (b - a) * (k / steps)]);
     if (i < xs.length - 1) {
@@ -97,11 +97,12 @@ function spiral(cx, cy, r0, r1, turns, sy) {
 // ---------- the levels ----------
 // toy — who crawls; colors — how many; speed — units a second after the quick start; intro — the part of the groove the
 // toy rushes out to; wind — how many popped balls unwind the spring
+// fill — the share of the groove the spring wants the toy to take up: a shorter one it hurries, up to rush times
 export const LEVELS = [
-  { toy: 'duck', colors: 3, speed: 0.27, intro: 0.34, wind: 52, points: serpentine([1.6, 3.9, 6.2, 8.5], -1, 3.2) },
-  { toy: 'duck', colors: 3, speed: 0.32, intro: 0.32, wind: 66, points: serpentine([1.4, 3.4, 5.4, 7.4, 9.4], -1, 3.6) },
-  { toy: 'dragon', colors: 4, speed: 0.26, intro: 0.34, wind: 56, points: spiral(4.5, 5.6, 0.9, 3.75, 2, 1.2) },
-  { toy: 'duck', colors: 4, speed: 0.3, intro: 0.32, wind: 66, points: columns([1.2, 3.4, 5.6, 7.8], 0.7, 10.4, 6.5) },
-  { toy: 'dragon', colors: 5, speed: 0.28, intro: 0.32, wind: 62, points: spiral(4.5, 5.6, 0.7, 3.75, 2.2, 1.3) },
-  { toy: 'dragon', colors: 5, speed: 0.3, intro: 0.3, wind: 68, points: serpentine([1.4, 3.5, 5.6, 7.7, 9.8], -1, 4.5, 0.3) },
+  { toy: 'duck', colors: 3, speed: 0.19, intro: 0.34, wind: 56, fill: 0.4, rush: 17, points: serpentine([1.6, 3.9, 6.2, 8.5], -1, 3.2) },
+  { toy: 'duck', colors: 3, speed: 0.25, intro: 0.32, wind: 80, fill: 0.42, rush: 12, points: serpentine([1.4, 3.4, 5.4, 7.4, 9.4], -1, 3.6) },
+  { toy: 'dragon', colors: 4, speed: 0.23, intro: 0.34, wind: 80, fill: 0.46, rush: 13, points: spiral(4.5, 5.6, 0.9, 3.75, 2, 1.2) },
+  { toy: 'duck', colors: 4, speed: 0.26, intro: 0.32, wind: 86, fill: 0.5, rush: 13, points: columns([1.2, 3.4, 5.6, 7.8], 1.1, 10.7, 6.2) },
+  { toy: 'dragon', colors: 5, speed: 0.25, intro: 0.32, wind: 80, fill: 0.5, rush: 14, points: spiral(4.5, 5.6, 0.7, 3.75, 2.2, 1.3) },
+  { toy: 'dragon', colors: 5, speed: 0.27, intro: 0.3, wind: 85, fill: 0.54, rush: 14, points: serpentine([1.4, 3.5, 5.6, 7.7, 9.8], -1, 4.5, 0.3) },
 ];

@@ -9,7 +9,8 @@ the chest; the cannon shoots balls into it, and three or more of one colour in a
 - **The chain** is pushed from behind. A popped row leaves a gap; when its two edges are of one colour the front piece
   rolls back, clacks into the rest and may pop again: ×2, ×3…
 - **The spring** (the gauge at the top) unwinds with every popped ball, more in a chain reaction or for a shot through a
-  gap. When it has run down no more balls come; pop the rest to win. The head at the chest: failed.
+  gap. While it is wound it hurries a short toy (`fill`, `rush` in `tracks.js`), so the field does not stand empty.
+  When it has run down no more balls come; pop the rest to win. The head at the chest: failed.
 - **Stars** by how far the head ever got. **Bonuses** on some balls: slow, back, bomb, rainbow (a ball for any colour).
 - **Aiming** (the owner's request): the finger goes down anywhere and moving it sideways turns the cannon; letting go
   shoots. The line shows the bounces, a bright mark — the place in the chain. A tap on the next ball swaps the two. A

@@ -227,7 +227,7 @@ export function createView() {
   const floats = [];    // { x, y, text, t, n }
   const seen = new Map();   // id → { s, v } of the last frame: what rolls back leaves a trail
   const headTurn = turner(), tailTurn = turner();
-  let recoil = -9, swapAt = -9, startled = -9, clock = 0, lid = 0, rolling = false, end = null, blinkAt = 2, chomp = 0, started = false;
+  let recoil = -9, swapAt = -9, startled = -9, clock = 0, lid = 0, winding = 0, rolling = false, end = null, blinkAt = 2, chomp = 0, started = false;
   const ripple = (x, y, t, a) => { ripples.push({ x, y, t, a }); if (ripples.length > 5) ripples.shift(); };
   function onEvents(game, events, time) {
     for (const e of events) switch (e.type) {
@@ -343,7 +343,10 @@ export function createView() {
     {
       const hop = game.rushTo > 0 && !over ? Math.sin(time * 34) * u * 0.02 : 0, q = r * gate.k;
       g.save(); g.translate(X(gate.x) + hop, Y(gate.y) - hop);
-      put(g, sprite('box', q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle }))); g.restore();
+      put(g, sprite('box', q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle, key: false })));
+      // its key turns as quick as the spring drives: a short toy is hurried, and that is seen here
+      winding = (winding + dt * (over ? 0 : game.backT > 0 ? -5 : Math.min(13, 1 + game.haste() * 1.1) * (game.slowT > 0 ? 0.35 : 1) * (game.spring > 0 ? 1 : 0))) % TAU;
+      g.rotate(winding - 0.6); put(g, sprite('key', q, q, (b) => T.boxKey(b, q))); g.restore();
     }
     if (!end && !inside) drawHead(g, game, headItem, time, dt);
 
@@ -502,7 +505,7 @@ export function createView() {
   }
 
   return {
-    L, layout, draw, setScene, layoutHome, drawHome, onEvents, clear,
+    L, get gate() { return gate; }, layout, draw, setScene, layoutHome, drawHome, onEvents, clear,
     set onHop(f) { onHop = f; }, set onChomp(f) { onChomp = f; },
     // the cup of the next ball: a tap there swaps
     onNext: (px, py) => Math.hypot(px - L.nextAt.x, py - L.nextAt.y) < L.nextAt.r,
