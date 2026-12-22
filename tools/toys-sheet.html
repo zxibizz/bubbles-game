@@ -1,69 +1,107 @@
 <!doctype html><meta charset="utf-8"><title>toys</title>
-<style>body{margin:0;background:#f0cf9c}canvas{display:block}</style><canvas id="c"></canvas>
+<style>body{margin:0;background:#e6a941}canvas{display:block}</style><canvas id="c"></canvas>
 <script type="module">
-// The sheet of the art in public/toys.js: ?v=heads | balls | things | turns | frame (&toy=duck|dragon, &mood, &t). See toys-sheet.py
+// The sheet of the art in public/toys.js: ?v=heads | states | balls | things | frame (&toy=lion...). See toys-sheet.py
 import * as T from '../public/toys.js';
+import { LEVELS, makeTrack, CANNON } from '../public/tracks.js';
 const q = new URLSearchParams(location.search), v = q.get('v') || 'frame', D = devicePixelRatio, c = document.getElementById('c'), ctx = c.getContext('2d');
-const size = (w, h) => { c.width = w * D; c.height = h * D; c.style.width = w + 'px'; c.style.height = h + 'px'; ctx.setTransform(1, 0, 0, 1, 0, 0); T.table(ctx, c.width, c.height, D); ctx.scale(D, D); };
+const size = (w, h) => { c.width = w * D; c.height = h * D; c.style.width = w + 'px'; c.style.height = h + 'px'; ctx.setTransform(D, 0, 0, D, 0, 0); };
 const at = (x, y, f) => { ctx.save(); ctx.translate(x, y); f(); ctx.restore(); };
-const label = (s, x, y) => { ctx.fillStyle = '#5a2c1c'; ctx.font = '13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(s, x, y); };
+const label = (s, x, y, px = 13) => { ctx.fillStyle = '#493549'; ctx.font = `900 ${px}px "DejaVu Sans", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y); };
+const B = 19.75;
+const NAMES = { lion: 'Львёнок', owl: 'Сова-часовщик', unicorn: 'Единорог', bunny: 'Кролик-фокусник', dragon: 'Дракончик', cat: 'Котёнок', robot: 'Робот', bear: 'Мишка-циркач' };
 
-// a winding way through these points, evenly spaced: [{x, y, angle}]
-function way(pts, step) {
-  const raw = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [a, b, e, d] = [pts[i - 1] || pts[i], pts[i], pts[i + 1], pts[i + 2] || pts[i + 1]];
-    for (let j = 0; j < 60; j++) { const t = j / 60, f = (k) => 0.5 * (2 * b[k] + (e[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * e[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * e[k] + d[k]) * t ** 3); raw.push([f(0), f(1)]); }
-  }
-  const out = []; let left = 0;
-  for (let i = 1; i < raw.length; i++) {
-    const [x0, y0] = raw[i - 1], [x1, y1] = raw[i], l = Math.hypot(x1 - x0, y1 - y0), angle = Math.atan2(y1 - y0, x1 - x0);
-    while (left <= l) { out.push({ x: x0 + (x1 - x0) * left / l, y: y0 + (y1 - y0) * left / l, angle }); left += step; }
-    left -= l;
-  }
-  return out;
+// a straight piece of the groove with three balls and the head, as in the game
+function strip(toy, opt = {}) {
+  T.groove(ctx, [[-108.6, 0], [108.6, 0]], B);
+  [0, 2, 3].forEach((j, i) => at(-98 + i * 39.5, 0, () => T.ball(ctx, B, ['red', 'blue', 'green'][[0, 2, 1][i]])));
+  at(36, -3, () => T.head(ctx, B, toy, { k: 0.6, ...opt }));
 }
-function frame(toy, mood, t, count = 35) {
-  const W = 390, H = 844, r = 19;
-  const pts = [[48, 118], [150, 100], [270, 112], [342, 150], [330, 208], [220, 214], [110, 206], [48, 244], [62, 306], [170, 316], [290, 306], [344, 350], [326, 408], [220, 416], [120, 412], [60, 452], [70, 512], [160, 524], [262, 520]];
-  const P = way(pts, 1);
-  if (!frame.back) {
-    frame.back = T.canvas(W * D, H * D); const b = frame.back.getContext('2d');
-    T.table(b, W * D, H * D, D); b.scale(D, D); T.groove(b, P, r);
-  }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(frame.back, 0, 0); ctx.restore();
-  const s0 = Math.round(1560 * (count / 35)) - 60 + Math.round(t * 30) % 38, C = [0, 0, 3, 1, 1, 2, 4, 4, 0, 3, 3, 2, 1, 0, 0, 4, 2, 2, 3, 1];
-  const pos = (s) => P[Math.max(0, Math.min(P.length - 1, Math.round(s)))];
-  const bonus = { 6: 'slow', 13: 'back', 20: 'bomb', 27: 'rainbow' };
-  const last = pos(s0 - 46 - count * r * 2); at(last.x, last.y, () => T.tail(ctx, r, toy, { turn: t * 3 + 0.4, angle: last.angle }));
-  for (let i = count - 1; i >= 0; i--) { const s = s0 - 46 - i * r * 2, p = pos(s); if (s > 0) at(p.x, p.y, () => T.ball(ctx, r, C[i % C.length], { roll: s / r, dir: p.angle, bonus: bonus[i] })); }
-  at(316, 520, () => T.chest(ctx, r, { open: mood === 'danger' ? 0.8 : 0 }));
-  const h = pos(s0); at(h.x, h.y, () => T.head(ctx, r, toy, { mood, t, angle: h.angle }));
-  at(48, 118, () => T.box(ctx, r));
-  at(195, 762, () => T.cannon(ctx, r, { angle: -1.9, color: 3, next: 1 }));
+
+// a whole 390x844 level: the ground (drawn once) and what lies on it
+const U = 39.5, track = makeTrack(LEVELS[0].points), seq = [3, 2, 2, 3, 3, 0, 0, 2, 0, 2, 3, 3, 0, 0, 2];
+const pos = (n) => { const p = track.at(n); return [p.x * U, p.y * U]; };
+function ground() {
+  T.table(ctx, 390, 844, 1);
+  T.card(ctx, 9, 87, 372, 661, 28);
+  ctx.save(); ctx.translate(17.25, 108); ctx.beginPath(); ctx.rect(-8, 0, 371, 600); ctx.clip();
+  const way = []; for (let n = 0; n < track.length; n += 0.05) way.push(pos(n));
+  T.groove(ctx, way, B);
+  ctx.restore();
 }
-if (v === 'heads') {
-  size(5 * 210, 2 * 230);
-  T.TOYS.forEach((toy, j) => T.MOODS.forEach((mood, i) => { at(95 + i * 210, 115 + j * 230, () => T.head(ctx, 52, toy, { mood, t: mood === 'eat' ? 0.35 : 0.25 })); label(`${toy} ${mood}`, 105 + i * 210, 222 + j * 230); }));
+function pieces(toy, count, opt = {}) {
+  const head = +(q.get('head') || 17);
+  at(17.25, 108, () => {
+    at(...pos(track.length), () => T.chest(ctx, B, { open: opt.open || 0 }));
+    for (let i = count - 1; i >= 0; i--) at(...pos(head - 1.01 - i), () => T.ball(ctx, B, seq[i % seq.length] === 0 ? 'red' : ['', 'yellow', 'green', 'blue'][seq[i % seq.length]], { bonus: i === 9 ? 'back' : null }));
+    at(...pos(head), () => T.head(ctx, B, toy, { side: -1, k: 0.6 }));
+    at(CANNON.x * U, CANNON.y * U, () => T.cannon(ctx, B, { angle: -1.05, color: 'blue', next: 'red' }));
+  });
+}
+function hud(toy) {
+  const pill = (x, w) => T.card(ctx, x, 14, w, 42, 21);
+  pill(14, 44); pill(70, 132); pill(212, 164);
+  label('Ⅱ', 36, 36, 20); label('Уровень 1', 136, 36, 17); at(236, 35, () => T.key(ctx, B));
+  ctx.fillStyle = '#e4d6bf'; ctx.beginPath(); ctx.roundRect(252, 28, 110, 14, 7); ctx.fill();
+  ctx.fillStyle = '#52b592'; ctx.beginPath(); ctx.roundRect(252, 28, 79, 14, 7); ctx.fill();
+}
+
+if (v === 'heads') {   // the same layout as the approved sheet of heads
+  size(1550, 1030);
+  Object.entries(NAMES).forEach(([toy, name], i) => at(205 + (i % 4) * 380, 268 + Math.floor(i / 4) * 490, () => {
+    T.card(ctx, -181, -235, 362, 470, 36);
+    ctx.fillStyle = '#ffdf9a'; ctx.beginPath(); ctx.roundRect(-181, -235, 362, 470, 36); ctx.fill();
+    at(-12, -22, () => T.head(ctx, 95 * B / 35, toy, { k: 0.6 }));
+    at(0, 155, () => strip(toy));
+    label(String(i + 1), -137, -192, 22); label(name, 0, 213, 20);
+  }));
+} else if (v === 'states') {   // both sides of the key, blinking, surprised, the key turning, at the size of the game
+  const cols = [['side 1', {}], ['side -1', { side: -1 }], ['blink .4', { blink: 0.4 }], ['blink .7', { blink: 0.7 }], ['blink 1', { blink: 1 }], ['surprised', { mood: 'surprised' }], ['wind 1', { wind: 1 }], ['wind 1.5', { wind: 1.57, side: -1 }], ['k 0/1', { k: 1 }]];
+  size(cols.length * 150 + 20, 8 * 195);
+  ctx.fillStyle = '#fff9e9'; ctx.fillRect(0, 0, c.width, c.height);
+  T.TOYS.forEach((toy, j) => cols.forEach(([name, opt], i) => at(85 + i * 150, 85 + j * 195, () => {
+    T.head(ctx, 32, toy, { k: 0, ...opt }); at(0, 82, () => T.head(ctx, 20, toy, { k: 0, ...opt })); if (!j) label(name, 0, -75);
+  })));
 } else if (v === 'balls') {
-  size(900, 640);
-  [...T.COLORS, 'rainbow'].forEach((k, i) => { at(85 + i * 145, 85, () => T.ball(ctx, 62, k)); at(85 + i * 60, 190, () => T.ball(ctx, 17, k)); });
-  T.BONUSES.forEach((k, i) => { at(85 + i * 145, 290, () => T.ball(ctx, 62, i, { bonus: k })); at(500 + i * 60, 190, () => T.ball(ctx, 17, i, { bonus: k })); });
-  for (let i = 0; i < 20; i++) at(40 + i * 43, 400, () => T.ball(ctx, 21, i % 5, { roll: i * 0.4, dir: 0 }));
-  for (let i = 0; i < 20; i++) at(40 + i * 43, 450, () => T.ball(ctx, 21, 1 + (i % 2), { roll: i * 0.11, dir: 0.8 }));
-  for (let i = 0; i < 24; i++) at(40 + i * 34, 510, () => T.ball(ctx, 17, (i * 7 + (i >> 2)) % 5, { roll: i * 2 }));
-  ctx.save(); ctx.filter = 'grayscale(1)'; for (let i = 0; i < 24; i++) at(40 + i * 34, 570, () => T.ball(ctx, 17, (i * 7 + (i >> 2)) % 5, { roll: i * 2 })); ctx.restore();
+  size(940, 470);
+  ctx.fillStyle = '#fff9e9'; ctx.fillRect(0, 0, c.width, c.height);
+  const kinds = [...T.COLORS, 'rainbow'];
+  kinds.forEach((k, i) => { at(80 + i * 155, 70, () => T.ball(ctx, 50, k)); at(80 + i * 155, 160, () => T.ball(ctx, B, k)); });
+  T.BONUSES.forEach((b, i) => { at(80 + i * 155, 260, () => T.ball(ctx, 50, T.COLORS[i], { bonus: b })); T.COLORS.forEach((k, j) => at(40 + i * 230 + j * 41, 350, () => T.ball(ctx, B, k, { bonus: b }))); });
+  for (let i = 0; i < 23; i++) at(30 + i * 40, 420, () => T.ball(ctx, B, (i * 7 + (i >> 2)) % 5));
 } else if (v === 'things') {
-  size(960, 620);
-  [0, 0.5, 1].forEach((o, i) => { at(130 + i * 230, 150, () => T.chest(ctx, 40, { open: o, shake: i === 1 ? 1 : 0 })); });
-  at(840, 130, () => T.box(ctx, 40));
-  [[-1.57, 0], [-0.7, 0], [-2.4, 0.8]].forEach(([a, k], i) => at(120 + i * 230, 390, () => T.cannon(ctx, 36, { angle: a, color: i, next: i + 1, recoil: k })));
-  T.TOYS.forEach((toy, j) => [0.2, 1.2].forEach((turn, i) => at(760 + i * 140, 330 + j * 150, () => T.tail(ctx, 36, toy, { turn }))));
-} else if (v === 'turns') {
-  size(8 * 130, 4 * 130);
-  T.TOYS.forEach((toy, j) => { for (let i = 0; i < 8; i++) { const a = i * T.TAU / 8 + 0.02; at(65 + i * 130, 65 + j * 260, () => T.head(ctx, 26, toy, { angle: a })); at(65 + i * 130, 195 + j * 260, () => T.tail(ctx, 24, toy, { angle: a, turn: i * 0.5 })); } });
-} else { size(390, 844); frame(q.get('toy') || 'duck', q.get('mood') || 'calm', +(q.get('t') || 0)); }
-// what a frame costs: the median of drawing it whole, the groove and the table from the cache
-window.cost = (count) => { size(390, 844); const all = []; for (let i = 0; i < 25; i++) { const a = performance.now(); frame('dragon', 'eat', i / 60, count); ctx.getImageData(0, 0, 1, 1); all.push(performance.now() - a); } return all.sort((a, b) => a - b)[12]; };
+  size(940, 720);
+  T.table(ctx, 940, 720, 1);
+  T.card(ctx, 20, 20, 900, 680, 28);
+  [0, 0.25, 0.5, 0.75, 1].forEach((o, i) => { at(100 + i * 130, 110, () => T.chest(ctx, 34, { open: o })); at(760 + (i % 2) * 80, 90 + Math.floor(i / 2) * 60, () => T.chest(ctx, B, { open: o })); });
+  [[-Math.PI / 2, 0, 'red', 'blue'], [-0.8, 0, 'yellow', 'green'], [-2.3, 1, null, 'purple']].forEach(([a, rec, col, next], i) => at(110 + i * 250, 290, () => T.cannon(ctx, 32, { angle: a, color: col, next, recoil: rec })));
+  [0, Math.PI / 2, -2.4].forEach((a, i) => at(120 + i * 200, 470, () => T.box(ctx, 34, { angle: a, key: i !== 2 })));
+  at(720, 470, () => T.boxKey(ctx, 34)); at(840, 290, () => T.key(ctx, 40)); at(840, 370, () => T.key(ctx, B));
+  T.TOYS.forEach((toy, i) => at(80 + i * 105, 600, () => { T.tail(ctx, 30, toy, { turn: i * 0.3, angle: i % 2 ? 0 : undefined }); if (i % 2) at(60, 0, () => T.ball(ctx, 30, i % 5)); }));
+  T.TOYS.forEach((toy, i) => at(80 + i * 105, 665, () => T.tail(ctx, B, toy, {})));
+} else {
+  size(390, 844);
+  ground(); pieces(q.get('toy') || 'lion', 24); hud();
+}
+// what a frame costs, warmed up: the ground copied from a canvas, then 30 balls, the head, the chest, the cannon
+window.cost = () => {
+  size(390, 844); ground();
+  const bg = T.canvas(c.width, c.height); bg.getContext('2d').drawImage(c, 0, 0);
+  const run = (ground_) => {
+    for (let i = 0; i < 20; i++) pieces('lion', 30);
+    ctx.getImageData(0, 0, 1, 1);
+    const all = [];
+    for (let j = 0; j < 30; j++) {
+      const a = performance.now();
+      for (let i = 0; i < 10; i++) { if (ground_) { ctx.save(); ctx.resetTransform(); ctx.drawImage(bg, 0, 0); ctx.restore(); } pieces('lion', 30); }
+      ctx.getImageData(0, 0, 1, 1); all.push((performance.now() - a) / 10);
+    }
+    return +all.sort((a, b) => a - b)[15].toFixed(2);
+  };
+  T.cache.clear();
+  let a = performance.now(); pieces('lion', 30); ctx.getImageData(0, 0, 1, 1);
+  const cold = +(performance.now() - a).toFixed(0);
+  return { cold, frame: run(false), withGround: run(true), sprites: T.cache.size, drops: T.cache.drops };
+};
 window.ready = true;
 </script>
