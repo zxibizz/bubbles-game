@@ -1,14 +1,14 @@
 {
   "name": "Bubbles",
   "short_name": "Bubbles",
-  "description": "Shoot and pop colourful bubbles: no ads, works offline",
+  "description": "Stop the wind-up toy on its way to the chest: match three balls. No ads, works offline",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

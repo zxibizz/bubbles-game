@@ -95,6 +95,13 @@ function paintBody(x, R, color) {
     x.fillRect(-R, -R, R * 2, R * 2); x.restore();
   } else { x.fillStyle = bulge(x, 0, 0, R * IN, ENAMEL[color]); x.fill(circle(0, 0, R * IN)); }
 }
+function paintRim(x, R) {   // the notches of the brass rim
+  x.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const a = i * TAU / 6, c = Math.cos(a), s = Math.sin(a);
+    x.strokeStyle = BRASS[3]; x.lineWidth = R * 0.1; x.beginPath(); x.moveTo(c * R * 0.9, s * R * 0.9); x.lineTo(c * R * 0.95, s * R * 0.95); x.stroke();
+  }
+}
 function paintGloss(x, R) {
   x.save(); x.clip(circle(0, 0, R * IN));
   // the light the table throws back from below
@@ -133,33 +140,23 @@ function paintBadge(x, R, bonus, color) {
   x.fillStyle = CREAM; x.fill(circle(0, 0, R * 0.67));
   ICONS[bonus](x, R * 0.95);
 }
-// the clockwork rolls by ticks: the sign drifts slowly about the middle, then the next one hops in, so it is read at
-// nearly any time. f: the share of the way from a sign to the next -> the sign's angle; the next is a third of a turn behind
-const SLOW = 0.4, REST = 0.76;
-function tick(f) {
-  const g = (f + REST / 2) % 1, h = clamp((g - REST) / (1 - REST));
-  return g < REST ? SLOW * (g / REST * 2 - 1) : SLOW + (TAU / 3 - SLOW * 2) * h * h * (3 - 2 * h);
-}
-
 // one ball. color: 0..4, a name or 'rainbow'; roll: how far it has rolled, in radians (the way / r), towards `dir`;
 // bonus: 'slow' | 'back' | 'bomb' | 'rainbow'
 export function ball(ctx, r, color, { roll = 0, dir = 0, bonus = null } = {}) {
   const k = scaleOf(ctx), R = Math.max(2, Math.round(r * k * 2) / 2), name = typeof color === 'number' ? COLORS[color] : color;
   const S = Math.ceil(R * 1.5) * 2, put = (c) => ctx.drawImage(c, -c.width / 2 / k, -c.height / 2 / k, c.width / k, c.height / k);
-  const base = bonus === 'rainbow' ? 'rainbow' : name;
+  const base = bonus === 'rainbow' ? 'rainbow' : name, c = Math.cos(dir), d = Math.sin(dir), swing = Math.sin(roll);
   put(sprite(`body${base}${R}`, S, (x) => paintBody(x, R, base)));
+  // the rolling: the notches of the rim go round, a soft light runs over the enamel from the front to the back
+  ctx.save(); ctx.rotate(roll % TAU); put(sprite(`rim${R}`, Math.ceil(R) * 2 + 2, (x) => paintRim(x, R))); ctx.restore();
+  const light = sprite(`light${R}`, Math.ceil(R * 0.5) * 2, (x) => { x.fillStyle = stops(x.createRadialGradient(0, 0, 0, 0, 0, R * 0.5), [[0, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']]); x.fillRect(-R, -R, R * 2, R * 2); });
+  const over = Math.cos(roll) < 0 ? -1 : 1, far = -swing * over * r * 0.46, a = ctx.globalAlpha;
+  ctx.globalAlpha = a * Math.abs(Math.cos(roll)); ctx.save(); ctx.translate(c * far, d * far); put(light); ctx.restore(); ctx.globalAlpha = a;
+  // the sign never leaves the middle, it only rocks: a colour is known at any moment
+  ctx.save(); ctx.translate(c * swing * r * 0.06, d * swing * r * 0.06); ctx.rotate(swing * 0.15);
   if (bonus || name === 'rainbow') put(sprite(`badge${bonus}${name}${R}`, Math.ceil(R * 0.8) * 2, (x) => paintBadge(x, R, bonus || 'rainbow', name)));
-  else {
-    const sign = sprite(`sign${name}${R}`, Math.ceil(R * 0.75) * 2, (x) => paintSign(x, R, name, name === 'yellow'));
-    const step = TAU / 3, f = roll / step, a = tick(f - Math.floor(f)), c = Math.cos(dir), s = Math.sin(dir);
-    for (const t of [a, a - step]) {
-      const q = Math.cos(t); if (q < 0.22) continue;
-      const d = Math.sin(t) * r * IN * 0.86;
-      ctx.save(); ctx.translate(c * d, s * d);
-      ctx.transform(1 + (q - 1) * c * c, (q - 1) * c * s, (q - 1) * c * s, 1 + (q - 1) * s * s, 0, 0);   // squeezed along the way
-      put(sign); ctx.restore();
-    }
-  }
+  else put(sprite(`sign${name}${R}`, Math.ceil(R * 0.75) * 2, (x) => paintSign(x, R, name, name === 'yellow')));
+  ctx.restore();
   put(sprite(`gloss${R}`, Math.ceil(R * 0.9) * 2, (x) => paintGloss(x, R)));
 }
 

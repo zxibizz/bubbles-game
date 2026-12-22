@@ -1,14 +1,14 @@
 {
   "name": "Пузырьки",
   "short_name": "Пузырьки",
-  "description": "Стреляйте и лопайте цветные пузыри: без рекламы, работает без интернета",
+  "description": "Остановите заводную игрушку на пути к сундуку: собирайте шары по три. Без рекламы, работает без интернета",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,396 +1,200 @@
-// The drawing: the layout of the field on the screen, the cached backdrop, the bubbles as sprites at the canvas's
-// density, the aim line with its bounces and the ghost bubble where the shot will stay, the cannon, the pops, falls and
-// scraps. All of it is cut paper (paper.js): the sea and its floor, a sea creature on every bubble. The rules are in
-// core.js; this file only shows them.
+// The drawing of the game: the layout, the cached table with the groove, the toy, the aim, the cannon, what flies and
+// sparkles, the spring gauge, the home screen and the levels' pictures. How the toys themselves look is in toys.js, the
+// rules are in chain.js; this file only shows them.
 //
-// - Two canvases (the Bounce lesson, "washed out" and "blurry"): the backdrop and the field's walls are drawn once
-//   per size and screen on the lower one; the upper one is cleared and drawn every frame, at full density (client.js).
-// - A sheet of paper costs a few blurred shadows, so nothing in a frame draws one: every sheet that moves is a sprite.
-// - Popped and fallen bubbles leave the field in the rules at once; here they stay until their turn in the cascade:
-//   a pop goes STEP seconds after the one before it, what falls goes after the last pop.
-// - No garbage in a frame: particles live in a fixed pool, colours are strings made once.
-// - Nothing in the backdrop looks like a bubble (the owner's rule for the family games: nothing like a game object
-//   behind the game): wavy sheets of sea, sand and weeds, no circles or dots.
-import { W, H, RH, LINE_Y, CANNON, COLORS, STONE, BOMB, RAINBOW, EMPTY, cellX, cellY, rowLen, lowest, LIMIT } from './core.js';
-import { TAU, CREAM, PAPERS, FUSE, canvas, sheet, circle, round, star, bubble, bubbleMini, fuseStar, seaFloor, backdrop } from './paper.js';
+// - Two canvases: the table and the groove are drawn once per size and level on the lower one; the upper one is cleared
+//   and drawn every frame. The chest and the box are sprites too: their shadows are too dear for a frame.
+// - Popped balls leave the rules at once; here they stay for their turn in the row (STEP seconds each).
+// - Particles live in a fixed pool. The screen never shakes (on a phone it reads as lag).
+import { W, H, CANNON, RAINBOW, LEVELS } from './chain.js';
+import { makeTrack } from './tracks.js';
+import * as T from './toys.js';
 
-export const STEP = 0.05;   // seconds between the pops of a cascade
-const SAND = '#f0c887', TEAL = '#5fb7c9', CORAL = '#e98a6a';
-const BAR = 0.45, UP = 0.6;  // the bar the ceiling unrolls from, in bubbles: its height, its top over the field
-const FALL_G = 34;          // units per second²
-const MAXP = 420;           // particles
+const { TAU, ENAMEL } = T;
+export const STEP = 0.045;     // seconds between the pops of a row
+const CREAM = '#fff6e2', INK = '#4a1c14', GOLD = ['#ffe9a0', '#f2bd4a', '#b87318', '#6e3d0c'];
+const HEAD_ON = 0.2;           // the head stands this much further: its collar meets the first ball
+const MAXP = 360;
+const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const nameOf = (c) => (c === RAINBOW ? 'rainbow' : c);
+const mainOf = (c) => (c === RAINBOW ? CREAM : ENAMEL[T.COLORS[c]][1]);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOut = (k) => 1 - (1 - k) * (1 - k);
+const tracks = LEVELS.map(() => null);
+const trackOf = (i) => (tracks[i] ??= makeTrack(LEVELS[i].points));
 
-const kindOf = (v) => (v === STONE ? 'stone' : v === BOMB ? 'bomb' : v === RAINBOW ? 'rainbow' : v);
-// one bubble, centred at (0, 0), in a cell of radius r (device pixels), on a 2D context
-export const paintBubble = (g, r, v) => bubble(g, r * 0.965, kindOf(v));
+function groovePoints(track, more = 0.7) {
+  const out = [];
+  for (let s = 0; s <= track.length + more; s += 0.12) { const p = track.at(s); out.push([p.x, p.y]); }
+  return out;
+}
+// where the chest stands: just past the groove's end, inside the field
+function chestAt(track) {
+  const p = track.at(track.length + 1.15);
+  return { x: clamp(p.x, 1.25, W - 1.25), y: p.y };
+}
+// which side a head or a tail faces: a vertical run keeps the last one, a change turns it over smoothly
+function turner() {
+  let to = 1, v = 1;
+  return {
+    set(angle) { const c = Math.cos(angle); if (Math.abs(c) > 0.3) to = c < 0 ? -1 : 1; v = to; },
+    step(angle, dt) { const c = Math.cos(angle); if (Math.abs(c) > 0.3) to = c < 0 ? -1 : 1; v += clamp(to - v, -dt * 9, dt * 9); return v; },
+    get side() { return to; },
+  };
+}
 
-// the levels sheet: a small picture of a level's field
-export function paintThumb(cv, grid, w, h, dpr) {
+// a level's picture for the map: its groove, the toy on its way, the chest. The width is w CSS px
+export function paintThumb(cv, level, w, dpr) {
+  const def = LEVELS[level], track = trackOf(level), u = w / (W + 0.4), h = Math.round(u * 11.8), r = u / 2;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
   const g = cv.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const rows = Math.max(6, grid.length), u = Math.min(w / W, h / (0.5 + rows * RH + 0.5));
-  const ox = (w - W * u) / 2;
-  grid.forEach((row, r) => row.forEach((v, c) => {
-    if (v === EMPTY) return;
-    g.save(); g.translate(ox + cellX(r, c) * u, cellY(r) * u); bubbleMini(g, u * 0.47, kindOf(v)); g.restore();
-  }));
+  T.table(g, cv.width, cv.height, dpr);
+  g.scale(dpr, dpr); g.translate(u * 0.2, u * 0.15);
+  g.save(); g.scale(u, u); T.groove(g, groovePoints(track), 0.5); g.restore();
+  const at = (p, f) => { g.save(); g.translate(p.x * u, p.y * u); f(p); g.restore(); };
+  at(chestAt(track), () => T.chest(g, r * 1.25));
+  const s0 = track.length * 0.6;
+  for (let i = 9; i >= 1; i--) at(track.at(s0 - i - 0.6), () => T.ball(g, r, Math.floor(i * 1.7 + i / 3) % def.colors));
+  at(track.at(s0), (p) => T.head(g, r * 1.5, def.toy, { angle: p.angle }));
+}
+
+// the spring gauge of the top row. k: how much is still wound, 0..1
+export function paintSpring(cv, w, h, dpr, k) {
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+  const g = cv.getContext('2d'), m = h / 2, x0 = h * 0.95, x1 = w - h * 0.45, end = x0 + (x1 - x0) * k;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.lineCap = g.lineJoin = 'round';
+  const bar = (q, c, dy = 0) => { g.strokeStyle = c; g.lineWidth = q; g.beginPath(); g.moveTo(h * 0.5, m + dy); g.lineTo(w - h * 0.5, m + dy); g.stroke(); };
+  bar(h * 0.86, 'rgba(52,20,24,.3)', h * 0.06); bar(h * 0.8, GOLD[3]); bar(h * 0.74, GOLD[1]); bar(h * 0.56, '#2a1c44');
+  // the coil: every turn a dark back and a bright front
+  const step = h * 0.24, a = h * 0.19;
+  for (const [c, q, d] of [[GOLD[3], 0.17, 0.03], [GOLD[1], 0.12, 0], [GOLD[0], 0.045, -0.03]]) {
+    g.strokeStyle = c; g.lineWidth = h * q; g.beginPath();
+    for (let x = x0; x < end - step * 0.5; x += step) { g.moveTo(x - step * 0.25, m + a + d * h); g.lineTo(x + step * 0.35, m - a + d * h); }
+    g.stroke();
+  }
+  // the knob at its free end, the key at the fixed one
+  const knob = (x, q, pal) => { g.fillStyle = pal[3]; g.beginPath(); g.arc(x, m, q * 1.14, 0, TAU); g.fill(); g.fillStyle = pal[1]; g.beginPath(); g.arc(x, m, q, 0, TAU); g.fill(); g.fillStyle = pal[0]; g.beginPath(); g.arc(x - q * 0.3, m - q * 0.35, q * 0.36, 0, TAU); g.fill(); };
+  knob(end, h * 0.25, ENAMEL.red);
+  knob(h * 0.5, h * 0.4, ENAMEL.red);
+  g.strokeStyle = CREAM; g.lineWidth = h * 0.075;
+  for (const s of [-1, 1]) { g.beginPath(); g.arc(h * 0.5 + s * h * 0.115, m - h * 0.09, h * 0.095, 0, TAU); g.stroke(); }
+  g.beginPath(); g.moveTo(h * 0.5, m - h * 0.02); g.lineTo(h * 0.5, m + h * 0.24); g.stroke();
+}
+
+// the game's name: enamel letters with a cream edge
+export function nameCanvas(cv, text, size, family, u) {
+  const g = cv.getContext('2d'), s = size * u, font = `900 ${s}px ${family}`, chars = [...text], pad = s * 0.24;
+  g.font = font;
+  const ws = chars.map((ch) => g.measureText(ch).width + s * 0.025), w = ws.reduce((a, b) => a + b, 0);
+  cv.width = Math.ceil(w + pad * 2); cv.height = Math.ceil(s * 1.5);
+  cv.style.width = cv.width / u + 'px'; cv.style.height = cv.height / u + 'px';
+  g.font = font; g.lineJoin = 'round';
+  const run = (f) => { let x = pad; chars.forEach((ch, i) => { g.save(); g.translate(x + ws[i] / 2, s * (i % 2 ? 1.05 : 1)); g.rotate(i % 2 ? 0.035 : -0.04); f(ch, -ws[i] / 2, ENAMEL[T.COLORS[i % 5]]); g.restore(); x += ws[i]; }); };
+  g.save(); g.shadowColor = 'rgba(52,20,24,.45)'; g.shadowBlur = s * 0.08; g.shadowOffsetY = s * 0.06;
+  g.lineWidth = s * 0.34; g.strokeStyle = GOLD[3]; run((ch, x) => g.strokeText(ch, x, 0)); g.restore();
+  g.lineWidth = s * 0.29; g.strokeStyle = GOLD[1]; run((ch, x) => g.strokeText(ch, x, 0));
+  g.lineWidth = s * 0.22; g.strokeStyle = CREAM; run((ch, x) => g.strokeText(ch, x, 0));
+  run((ch, x, c) => {
+    g.lineWidth = s * 0.05; g.strokeStyle = c[3]; g.strokeText(ch, x, 0);
+    const f = g.createLinearGradient(0, -s * 0.78, 0, s * 0.12); f.addColorStop(0, c[0]); f.addColorStop(0.35, c[1]); f.addColorStop(1, c[2]);
+    g.fillStyle = f; g.fillText(ch, x, 0);
+  });
 }
 
 export function createView() {
   const L = { u: 40, fx: 0, fy: 0, w: 0, h: 0, cannon: { x: 0, y: 0 }, nextAt: { x: 0, y: 0, r: 0 } };
-  let dpr = 1, key = '', builtOn = null, bgc = null;
-  const sprites = new Map();   // name → a canvas with its middle at (ox, oy), device pixels
-  let sea = null;              // the backdrop without the field, kept for both screens
-  let scene = 'home';          // home — the sea alone, play — with the field's walls and the cup
-  const nest = { r: 0, list: [] };   // the home screen's bubbles
-  let shownTop = 0;            // the ceiling as drawn: it slides down to the rules' top
-  let recoil = -9, rainbowAt = -9, swapAt = -9, wonAt = -9;
-  const pops = [];             // { x, y, v, t } — waiting for their turn, then popping
-  const falls = [];            // { x, y, vx, vy, v, t, i }
-  const floats = [];           // { x, y, text, t }
-  const pushes = [];           // { x, y, t } — a bubble that stuck nudges its neighbours
-  const P = Array.from({ length: MAXP }, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, turn: 0, life: 1, r: 0.1, c: '#fff', kind: 0 }));
-  let pNext = 0;
-  let onLand = () => {};
-  const NEXT_DX = -2.35, NEXT_DY = 0.38, NEXT_R = 0.36;
+  let dpr = 1, bgc = null, wood = null, dirty = true;
+  let scene = 'home', track = null, chest = { x: 0, y: 0 }, gate = { x: 0, y: 0, angle: 0, k: 1 };
+  const sprites = new Map();
+  const X = (x) => L.fx + x * L.u, Y = (y) => L.fy + y * L.u;
 
   // ---------- layout ----------
   function layout(c, win, back) {
     dpr = c.dpr; bgc = back;
     const top = win.top + 58 * win.ui, bottom = win.h - win.insets.b;
-    const rail = 0.2;     // the least room for a wall
-    const availW = win.w - win.insets.l - win.insets.r - 10;
+    const availW = win.w - win.insets.l - win.insets.r - 8;
     // the finger's room under the cannon: on a tall phone at least a thumb's height
-    const finger = Math.min(110, Math.max(36, (bottom - top) * 0.1));
-    const availH = bottom - top - finger;
+    const finger = Math.min(110, Math.max(20, (bottom - top) * 0.09)), availH = bottom - top - finger;
     L.w = win.w; L.h = win.h;
-    L.u = Math.min(availW / (W + rail * 2), availH / (H + UP), 66);
+    L.u = Math.min(availW / W, availH / H, 66);
     L.fx = Math.round((win.w - W * L.u) / 2);
-    L.fy = Math.round(top + UP * L.u + Math.max(0, (availH - (H + UP) * L.u) * 0.25));
-    L.cannon.x = L.fx + CANNON.x * L.u; L.cannon.y = L.fy + CANNON.y * L.u;
-    L.nextAt.x = L.fx + (CANNON.x + NEXT_DX) * L.u; L.nextAt.y = L.fy + (CANNON.y + NEXT_DY) * L.u; L.nextAt.r = L.u * 0.95;
-    const k = [L.u.toFixed(3), c.dpr, c.W, c.H, L.fx, L.fy].join();
-    if (k !== key || back.cv !== builtOn) { key = k; builtOn = back.cv; sprites.clear(); sea = null; build(); }
+    L.fy = Math.round(top + Math.max(0, (availH - H * L.u) * 0.3));
+    L.cannon.x = X(CANNON.x); L.cannon.y = Y(CANNON.y);
+    L.nextAt.x = L.cannon.x + L.u * 1.175; L.nextAt.y = L.cannon.y + L.u * 0.65; L.nextAt.r = Math.max(26, L.u * 0.7);
+    sprites.clear(); wood = null; dirty = true;
+    if (track) places();
   }
-  function setScene(name) { if (scene !== name) { scene = name; if (bgc) build(); } }
-  const X = (x) => L.fx + x * L.u, Y = (y) => L.fy + y * L.u;
+  function setScene(name, game) {
+    scene = name; dirty = true;
+    if (game) { track = game.track; places(); }
+  }
+  function places() {
+    chest = chestAt(track);
+    // the box covers the groove's start; off the screen's edge it peeks in by a half
+    const p = track.at(0), inner = p.x > 2 && p.y > 2;
+    gate = { x: Math.max(p.x, -L.fx / L.u + 0.12), y: Math.max(p.y, 0.45), angle: p.angle, k: inner ? 0.62 : 1 };
+    gate.s = Math.max(0, (gate.x - p.x) * Math.cos(p.angle) + (gate.y - p.y) * Math.sin(p.angle));   // what is before it is still in the box
+  }
+  function build() {
+    dirty = false;
+    const g = bgc.ctx;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (!wood) { wood = T.canvas(bgc.W, bgc.H); T.table(wood.getContext('2d'), bgc.W, bgc.H, dpr); }
+    g.drawImage(wood, 0, 0);
+    if (scene === 'home') {
+      if (home.track) { g.setTransform(dpr, 0, 0, dpr, 0, 0); T.groove(g, home.pts, home.r); }
+      return;
+    }
+    const k = L.u * dpr;
+    g.setTransform(k, 0, 0, k, L.fx * dpr, L.fy * dpr);
+    T.groove(g, groovePoints(track), 0.5);
+  }
 
-  // a sprite of half-sizes w and h (CSS px), drawn in device pixels round its middle; made once per size
-  function sprite(name, w, h, paint) {
-    let s = sprites.get(name);
+  // a sprite of half-sizes w, h (CSS px) round its middle
+  function sprite(key, w, h, paint) {
+    let s = sprites.get(key);
     if (!s) {
-      const pad = Math.ceil(8 * dpr * Math.max(1, L.u / 40, Math.min(w, h) / 20));   // room for the shadow
-      s = canvas(2 * Math.ceil(w * dpr + pad), 2 * Math.ceil(h * dpr + pad));
+      s = T.canvas(Math.ceil(w * dpr) * 2, Math.ceil(h * dpr) * 2);
       const g = s.getContext('2d');
-      g.translate(s.width / 2, s.height / 2);
-      paint(g);
-      sprites.set(name, s);
+      g.translate(s.width / 2, s.height / 2); g.scale(dpr, dpr); paint(g);
+      sprites.set(key, s);
     }
     return s;
   }
-  function put(g, s, x, y, k = 1, turn = 0) {
-    const w = s.width / dpr * k, h = s.height / dpr * k;
-    // on whole device pixels at its own size: sharper, and a plain copy for the browser
-    if (!turn && k === 1) { g.drawImage(s, Math.round((x - w / 2) * dpr) / dpr, Math.round((y - h / 2) * dpr) / dpr, w, h); return; }
-    if (!turn) { g.drawImage(s, x - w / 2, y - h / 2, w, h); return; }
-    g.save(); g.translate(x, y); g.rotate(turn); g.drawImage(s, -w / 2, -h / 2, w, h); g.restore();
-  }
-  const bubbleOf = (v, r) => sprites.get(r === L.u / 2 ? v : -1 - v) || sprite(r === L.u / 2 ? v : -1 - v, r, r, (g) => paintBubble(g, r * dpr, v));
-  function drawBubble(g, v, x, y, k = 1, alpha = 1) {
-    if (alpha !== 1) g.globalAlpha = alpha;
-    put(g, bubbleOf(v, L.u / 2), x, y, k);
-    if (alpha !== 1) g.globalAlpha = 1;
-  }
-
-  // the lower canvas, in device pixels
-  function build() {
-    const g = bgc.ctx, w = bgc.W, h = bgc.H, d = bgc.dpr;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    if (!sea) {
-      sea = canvas(w, h);
-      const s = sea.getContext('2d');
-      backdrop(s, w, h, d);
-      seaFloor(s, w, h, d * Math.max(0.45, Math.min(1.35, L.h / 844)), d);
-    }
-    g.drawImage(sea, 0, 0);
-    if (scene === 'home') return;
-    const u = L.u * d, z = u / 40, fx = L.fx * d, fy = L.fy * d, fw = W * u;
-    // the walls: strips of sand paper down to the bottom, out to the screen's edge on a phone
-    const gap = 3 * z, wall = fx < u * 0.6 ? fx + 20 * d : u * 0.34;
-    for (const x of [fx - gap - wall, fx + fw + gap]) sheet(g, round(x, fy - u * 0.3, wall, h - fy + u, 5 * z), SAND, 4 * z, d);
-    // the line at the bottom
-    g.save(); g.setLineDash([11 * z, 11 * z]); g.lineWidth = 3 * z; g.lineCap = 'round'; g.strokeStyle = '#ff9d86';
-    g.beginPath(); g.moveTo(fx + 8 * z, Y(LINE_Y) * d); g.lineTo(fx + fw - 6 * z, Y(LINE_Y) * d); g.stroke(); g.restore();
-    // the next bubble's cup, the swap arrows round it
-    const nx = L.nextAt.x * d, ny = L.nextAt.y * d;
-    sheet(g, circle(nx, ny, 26 * z), CREAM, 3 * z, d);
-    g.fillStyle = '#c4d9dc'; g.fill(circle(nx, ny, 21 * z));
-    g.save(); g.translate(nx, ny); g.strokeStyle = CREAM; g.lineWidth = 3 * z; g.lineCap = g.lineJoin = 'round';
-    for (let i = 0; i < 2; i++) {
-      const r = 34 * z, ax = Math.cos(-0.3) * r, ay = Math.sin(-0.3) * r;
-      g.beginPath(); g.arc(0, 0, r, -1.2, -0.3); g.stroke();
-      g.beginPath(); g.moveTo(ax - 7 * z, ay - 3 * z); g.lineTo(ax + 0.5 * z, ay + z); g.lineTo(ax + 4 * z, ay - 7 * z); g.stroke();
-      g.rotate(Math.PI);
-    }
+  const put = (g, s) => g.drawImage(s, -s.width / 2 / dpr, -s.height / 2 / dpr, s.width / dpr, s.height / dpr);
+  function drawChest(g, x, y, r, open, shake) {
+    const q = Math.round(clamp(open, 0, 1) * 8);
+    g.save(); g.translate(x + shake * r * 0.12, y); g.rotate(shake * 0.05);
+    put(g, sprite(`chest${q}:${r.toFixed(1)}`, r * 3.2, r * 3.6, (b) => T.chest(b, r, { open: q / 8 })));
     g.restore();
   }
+  const drawBall = (g, x, y, color, opt, k = 1) => { g.save(); g.translate(x, y); if (k !== 1) g.scale(k, k); T.ball(g, L.u / 2, nameOf(color), opt); g.restore(); };
 
-  // the ceiling: an awning of scalloped paper that unrolls from the bar a row at a time. The sprite is all of it, its
-  // lowest edge at the bottom; a frame shows as much as has come down
-  function awning() {
-    let s = sprites.get('awning');
-    if (s) return s;
-    const u = L.u * dpr, z = u / 40, w = W * u + 6 * z, h = (LIMIT + 1) * RH * u;
-    s = canvas(w, h + 10 * z); s.edge = h;
-    const g = s.getContext('2d'), n = 13, q = w / n;
-    const strip = (y, color, shift) => {
-      const p = new Path2D(), x0 = -q * (1 + shift);
-      p.moveTo(x0, y - RH * u * 1.2); p.lineTo(x0, y);
-      for (let i = 0; i < n + 3; i++) { p.quadraticCurveTo(x0 + (i + 0.5) * q, y + 7 * z, x0 + (i + 1) * q, y); }
-      p.lineTo(x0 + (n + 3) * q, y - RH * u * 1.2); p.closePath();
-      sheet(g, p, color, 3 * z, dpr);
-    };
-    for (let r = 0; r <= LIMIT; r++) { strip(h - 1.5 * z - r * RH * u, r % 2 ? '#4aa3b8' : TEAL, 0); strip(h - 8.5 * z - r * RH * u, CREAM, 0.5); }
-    sprites.set('awning', s);
-    return s;
-  }
-  function drawCeiling(g, top) {
-    const u = L.u, s = awning(), from = L.fy - u * 0.3, high = Y(top) - from, sy = s.edge - high * dpr;
-    const cut = Math.max(0, sy), y = from + (cut - sy) / dpr;
-    g.drawImage(s, 0, cut, s.width, s.height - cut, L.fx + W * u / 2 - s.width / dpr / 2, y, s.width / dpr, (s.height - cut) / dpr);
-    const half = L.fx < u * 0.6 ? L.w / 2 + 6 : W * u / 2 + u * 0.5;
-    put(g, sprite('bar', half, u * BAR / 2, (b) => sheet(b, round(-half * dpr, -u * BAR / 2 * dpr, half * 2 * dpr, u * BAR * dpr, 6 * dpr), CREAM, 3 * dpr * u / 40, dpr)), L.fx + W * u / 2, L.fy - u * (UP - BAR / 2));
-  }
-
-  // ---------- particles ----------
+  // ---------- what flies ----------
+  // kind: 0 — a chip of enamel, 1 — a ring, 2 — a spark, 3 — confetti, 4 — a coin, 5 — a flash
+  const P = Array.from({ length: MAXP }, () => ({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, turn: 0, life: 1, r: 0.1, c: '#fff', kind: 0 }));
+  let pNext = 0;
   function spawn(x, y, vx, vy, life, r, c, kind = 0) {
     const p = P[pNext]; pNext = (pNext + 1) % MAXP;
     p.on = true; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.t = 0; p.life = life; p.turn = Math.random() * TAU; p.r = r; p.c = c; p.kind = kind;
   }
-  function splash(x, y, v, n = 9, speed = 5) {
-    const pair = v === STONE ? ['#c9c3ba', '#9a938c'] : v === BOMB ? ['#f7bd2b', '#f0823a'] : PAPERS[v === RAINBOW ? Math.floor(Math.random() * COLORS) : v];
-    const c = pair[1], c2 = pair[0];
+  function chips(x, y, color, n = 9) {
+    const pal = color === RAINBOW ? [CREAM, GOLD[1], GOLD[2]] : ENAMEL[T.COLORS[color]];
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5, s = speed * (0.6 + Math.random() * 0.6);
-      spawn(x, y, Math.cos(a) * s, Math.sin(a) * s - 1.5, 0.45 + Math.random() * 0.25, 0.09 + Math.random() * 0.07, i % 2 ? c : c2, 0);
+      const a = i / n * TAU + Math.random() * 0.6, v = 3.4 + Math.random() * 4;
+      spawn(x, y, Math.cos(a) * v, Math.sin(a) * v - 2, 0.42 + Math.random() * 0.25, 0.11 + Math.random() * 0.09, i % 4 === 3 ? GOLD[1] : pal[i % 3]);
     }
-    spawn(x, y, 0, 0, 0.28, 0.5, CREAM, 1);   // the ring
+    spawn(x, y, 0, 0, 0.16, 0.8, '#fff', 5);
+    spawn(x, y, 0, 0, 0.3, 0.5, pal[0], 1);
   }
-
-  // ---------- events from the rules ----------
-  function onEvents(game, events, time) {
-    for (const e of events) {
-      switch (e.type) {
-        case 'fire': recoil = time; break;
-        case 'wall': for (let i = 0; i < 4; i++) spawn(e.x, e.y, (e.x < W / 2 ? 1 : -1) * (1 + Math.random() * 2), (Math.random() - 0.5) * 3, 0.25, 0.06, CREAM, 2); break;
-        case 'stick': pushes.push({ x: e.x, y: e.y, t: time }); if (pushes.length > 4) pushes.shift(); break;
-        case 'pop': pops.push({ x: e.x, y: e.y, v: e.v, t: time + e.step * STEP, done: false }); break;
-        case 'boom': pops.push({ x: e.x, y: e.y, v: -2, t: time + e.step * STEP, done: false }); break;
-        case 'fall': {
-          const t0 = time + (e.after + 1) * STEP + 0.05;
-          e.list.forEach((b, i) => falls.push({ x: b.x, y: b.y, v: b.v, t: t0 + (i % 5) * 0.012, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, i }));
-          break;
-        }
-        case 'cascade': {
-          const n = e.popped + e.fell;
-          if (n >= 4) {
-            const ps = pops.filter((p) => p.v !== -2).slice(-e.popped);
-            const cx = ps.length ? ps.reduce((a, p) => a + p.x, 0) / ps.length : W / 2, cy = ps.length ? ps.reduce((a, p) => a + p.y, 0) / ps.length : 4;
-            floats.push({ x: cx, y: cy, text: '+' + n, t: time + 0.12, big: n >= 10 });
-          }
-          break;
-        }
-        case 'rainbow': rainbowAt = time; break;
-        case 'swap': swapAt = time; break;
-        case 'won': wonAt = time; break;
-      }
-    }
+  function sparks(x, y, n, v) {
+    for (let i = 0; i < n; i++) { const a = i / n * TAU + Math.random() * 0.5, q = v * (0.6 + Math.random() * 0.7); spawn(x, y, Math.cos(a) * q, Math.sin(a) * q, 0.18 + Math.random() * 0.16, 0.05, i % 2 ? '#fff3b0' : '#ffb52e', 2); }
   }
-  const busy = (time) => pops.length > 0 || falls.length > 0 || floats.length > 0 || P.some((p) => p.on) || time - recoil < 0.3 || Math.abs(shownTop - (lastTop || 0)) > 0.001;
-  let lastTop = 0;
-  function clear() { pops.length = 0; falls.length = 0; floats.length = 0; pushes.length = 0; for (const p of P) p.on = false; wonAt = -9; shownTop = 0; recoil = swapAt = rainbowAt = -9; aimKey = ''; }
-
-  // ---------- the frame ----------
-  let lastTime = 0;
-  function draw(c, game, { time, hint = false }) {
-    const dt = Math.min(0.05, Math.max(0, time - lastTime)); lastTime = time;
-    const g = c.ctx, u = L.u;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, c.W, c.H);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lastTop = game.top;
-    shownTop += (game.top - shownTop) * Math.min(1, dt * 9);
-    if (Math.abs(game.top - shownTop) < 0.002) shownTop = game.top;
-    const top = shownTop;
-    // the line glows when the field is near it
-    const low = lowest(game.grid);
-    if (low >= 0 && low + game.drops >= LIMIT - 2) {
-      const k = 0.5 + 0.5 * Math.sin(time * 7);
-      g.fillStyle = `rgba(255,125,100,${0.16 + 0.2 * k})`;
-      g.fillRect(L.fx, Y(LINE_Y) - u * 0.12, W * u, u * 0.24);
-    }
-    // the field's bubbles, nudged by a fresh stick
-    const grid = game.grid;
-    for (let r = 0; r < grid.length; r++) {
-      const row = grid[r], y = cellY(r, top);
-      for (let cc = 0; cc < rowLen(r); cc++) {
-        const v = row[cc];
-        if (v === EMPTY) continue;
-        let x = cellX(r, cc), yy = y;
-        for (let i = 0; i < pushes.length; i++) {
-          const p = pushes[i], age = time - p.t;
-          if (age > 0.5) continue;
-          const dx = x - p.x, dy = yy - p.y, d = Math.hypot(dx, dy);
-          if (d < 0.1 || d > 2.6) continue;
-          const k = 0.11 * Math.exp(-age * 9) * Math.sin(age * 28) * (1 - d / 2.6) / d;
-          x += dx * k; yy += dy * k;
-        }
-        drawBubble(g, v, X(x), Y(yy));
-        if (v === BOMB) spark(g, X(x), Y(yy), time + r * 0.37 + cc);
-      }
-    }
-    // pops: still there until their turn, then a quick swell and burst
-    for (let i = pops.length - 1; i >= 0; i--) {
-      const p = pops[i], age = time - p.t;
-      if (p.v === -2) {   // a bomb's blast
-        if (age < 0) continue;
-        if (!p.done) { p.done = true; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; spawn(p.x, p.y, Math.cos(a) * 9, Math.sin(a) * 9, 0.4, 0.13, k % 2 ? '#f7bd2b' : '#e2483d', 0); } spawn(p.x, p.y, 0, 0, 0.35, 1.6, CREAM, 1); }
-        if (age > 0.3) pops.splice(i, 1);
-        else { g.globalAlpha = 1 - age / 0.3; put(g, blast(), X(p.x), Y(p.y), 0.35 + age * 2.2, age); g.globalAlpha = 1; }
-        continue;
-      }
-      if (age < 0) { drawBubble(g, p.v, X(p.x), Y(p.y)); continue; }
-      if (!p.done) { p.done = true; splash(p.x, p.y, p.v); }
-      if (age > 0.09) { pops.splice(i, 1); continue; }
-      drawBubble(g, p.v, X(p.x), Y(p.y), 1 + age * 4, 1 - age / 0.09);
-    }
-    // falls: hang until the pops are over, then drop and splash at the bottom
-    const floor = H + 0.8;
-    for (let i = falls.length - 1; i >= 0; i--) {
-      const f = falls[i];
-      if (time >= f.t) {
-        f.vy += FALL_G * dt; f.x += f.vx * dt; f.y += f.vy * dt;
-        if (f.x < 0.5) { f.x = 0.5; f.vx = Math.abs(f.vx) * 0.6; } else if (f.x > W - 0.5) { f.x = W - 0.5; f.vx = -Math.abs(f.vx) * 0.6; }
-        if (f.y > floor) { splash(f.x, floor, f.v, 7, 4); onLand(f.i, f.x); falls.splice(i, 1); continue; }
-      }
-      drawBubble(g, f.v, X(f.x), Y(f.y));
-    }
-    drawCeiling(g, top);
-    // the aim line, the ghost where the shot will stay
-    if (game.state === 'aim') drawAim(g, game, time);
-    // the shot in flight, with a short trail
-    const s = game.shot;
-    if (s) {
-      for (let k = 1; k <= 3; k++) {
-        const back = 0.32 * k;
-        drawBubble(g, s.color, X(s.x - (s.vx || 0) * back), Y(s.y - (s.vy || 0) * back), 1 - k * 0.12, 0.18 / k);
-      }
-      drawBubble(g, s.color, X(s.x), Y(s.y));
-    }
-    drawCannon(g, game, time);
-    drawParticles(g, dt);
-    // numbers over a cascade
-    for (let i = floats.length - 1; i >= 0; i--) {
-      const f = floats[i], age = time - f.t;
-      if (age < 0) continue;
-      if (age > 1.1) { floats.splice(i, 1); continue; }
-      const k = Math.min(1, age / 0.15), a = age > 0.75 ? 1 - (age - 0.75) / 0.35 : 1, size = u * (f.big ? 1.05 : 0.78) * (0.6 + 0.4 * k);
-      g.globalAlpha = a;
-      g.font = `900 ${size.toFixed(1)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      const x = X(f.x), y = Y(f.y) - age * u * 1.1;
-      g.lineWidth = size * 0.3; g.strokeStyle = CREAM; g.lineJoin = 'round'; g.strokeText(f.text, x, y);
-      g.fillStyle = f.big ? '#e2483d' : '#2f7f9f'; g.fillText(f.text, x, y);
-      g.globalAlpha = 1;
-    }
-    if (hint) drawHint(g, time);
+  function confetti() {
+    for (let i = 0; i < 90; i++) spawn(Math.random() * W, -1 - Math.random() * 7, (Math.random() - 0.5) * 2, 4 + Math.random() * 3, 3.4, 0.13 + Math.random() * 0.08, ENAMEL[T.COLORS[i % 5]][1], 3);
   }
-
-  // the star on a bomb's fuse, flickering over the painted one
-  function spark(g, x, y, t) {
-    const r = L.u * 0.4825, s = sprite('fuse', r * 0.4, r * 0.4, (b) => fuseStar(b, r * dpr, L.u * dpr / 40));
-    put(g, s, x + r * FUSE.x, y + r * FUSE.y, 1.08 + 0.22 * Math.sin(t * 23) * Math.sin(t * 7.3), t * 1.5);
-  }
-  const blast = () => sprite('blast', L.u * 2, L.u * 2, (b) => { const r = L.u * 2 * dpr, z = L.u * dpr / 40; sheet(b, star(0, 0, r, 12, 0.7), '#f7bd2b', 3 * z, dpr); sheet(b, star(0, 0, r * 0.66, 12, 0.7, 0.2), CREAM, 2 * z, dpr); });
-
-  // the aim's path, traced again only when the aim or the field changed
-  let aimKey = '', aimPath = null, aimGame = null;
-  function drawAim(g, game, time) {
-    const k = game.angle + ':' + game.shots + ':' + game.drops;
-    if (k !== aimKey || aimGame !== game) { aimKey = k; aimGame = game; aimPath = game.path(); }
-    const p = aimPath, u = L.u, pts = p.pts;
-    // slips of paper along the path, drifting outwards
-    const slip = sprite('slip', u * 0.13, u * 0.07, (b) => sheet(b, round(-u * 0.13 * dpr, -u * 0.07 * dpr, u * 0.26 * dpr, u * 0.14 * dpr, u * 0.07 * dpr), CREAM, 1.2 * dpr * u / 40, dpr));
-    const gap = 0.46, phase = (time * 1.6) % gap;
-    let total = 0;
-    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    let d = 1.55 + phase, seg = 1, segStart = 0;
-    while (d < total - 0.6 && seg < pts.length) {
-      let l = Math.hypot(pts[seg][0] - pts[seg - 1][0], pts[seg][1] - pts[seg - 1][1]);
-      while (d > segStart + l && seg < pts.length - 1) { segStart += l; seg++; l = Math.hypot(pts[seg][0] - pts[seg - 1][0], pts[seg][1] - pts[seg - 1][1]); }
-      const k = l ? (d - segStart) / l : 0;
-      const x = pts[seg - 1][0] + (pts[seg][0] - pts[seg - 1][0]) * k, y = pts[seg - 1][1] + (pts[seg][1] - pts[seg - 1][1]) * k;
-      const fade = 1 - (d / total) * 0.35;
-      g.globalAlpha = fade;
-      put(g, slip, X(x), Y(y), 1 - 0.25 * d / total, Math.atan2(pts[seg][1] - pts[seg - 1][1], pts[seg][0] - pts[seg - 1][0]) || 0.0001);
-      d += gap;
-    }
-    g.globalAlpha = 1;
-    // the ghost
-    const [r, c] = p.cell, gx = X(cellX(r, c)), gy = Y(cellY(r, shownTop));
-    const pulse = 0.5 + 0.5 * Math.sin(time * 6);
-    g.fillStyle = hexA(game.current === RAINBOW ? CREAM : PAPERS[game.current][1], 0.42);
-    g.beginPath(); g.arc(gx, gy, u * 0.46, 0, Math.PI * 2); g.fill();
-    g.lineWidth = Math.max(2, u * 0.07); g.strokeStyle = CREAM; g.globalAlpha = 0.75 + 0.25 * pulse;
-    g.setLineDash([u * 0.16, u * 0.1]); g.lineDashOffset = -time * u * 0.6;
-    g.beginPath(); g.arc(gx, gy, u * 0.46, 0, Math.PI * 2); g.stroke();
-    g.setLineDash([]); g.lineDashOffset = 0; g.globalAlpha = 1;
-  }
-
-  function drawCannon(g, game, time) {
-    const u = L.u, cx = L.cannon.x, cy = L.cannon.y;
-    const a = game.angle, rk = Math.max(0, 1 - (time - recoil) / 0.18), back = rk * u * 0.22;
-    // the barrel along the aim, the dome over its root
-    const z = u / 40 * dpr, half = u * 1.45;
-    const barrel = sprite('barrel', half, u * 0.65, (b) => {
-      const p = new Path2D();
-      p.moveTo(0, -13 * z); p.lineTo(34 * z, -13 * z); p.quadraticCurveTo(44 * z, -14 * z, 52 * z, -22 * z); p.lineTo(52 * z, 22 * z); p.quadraticCurveTo(44 * z, 14 * z, 34 * z, 13 * z); p.lineTo(0, 13 * z); p.closePath();
-      sheet(b, p, '#f7bd2b', 4 * z, dpr); sheet(b, round(48 * z, -25 * z, 9 * z, 50 * z, 4.5 * z), CREAM, 2.5 * z, dpr); sheet(b, round(27 * z, -15 * z, 6 * z, 30 * z, 3 * z), CREAM, 1.5 * z, dpr);
-    });
-    put(g, barrel, cx - Math.cos(a) * back, cy + Math.sin(a) * back, 1, -a || 0.0001);
-    put(g, sprite('dome', u * 1.17, u * 1.17, (b) => {
-      const arch = (r) => { const p = new Path2D(); p.arc(0, 38 * z, r, Math.PI, 0); p.closePath(); return p; };
-      sheet(b, arch(40 * z), CORAL, 5 * z, dpr); sheet(b, arch(29 * z), '#f6b79c', 1.5 * z, dpr); sheet(b, round(-46 * z, 33 * z, 92 * z, 13 * z, 6.5 * z), CREAM, 3 * z, dpr);
-    }), cx, cy);
-    // the bubble in the cannon (it pops up after a shot)
-    const load = Math.min(1, (time - recoil) / 0.22);
-    if (game.state !== 'won' && game.state !== 'failed') drawBubble(g, game.current, cx, cy, 0.4 + 0.6 * easeOut(load));
-    // the next one in its cup; a rainbow shines; a swap spins
-    const sw = Math.min(1, (time - swapAt) / 0.2);
-    const nk = 0.8 * (0.5 + 0.5 * easeOut(sw));
-    if (game.next !== undefined && !game.over) drawBubble(g, game.next, L.nextAt.x, L.nextAt.y, nk);
-    if (game.next === RAINBOW || game.current === RAINBOW) {
-      const age = time - rainbowAt, at = game.next === RAINBOW ? L.nextAt : L.cannon;
-      for (let k = 0; k < 6; k++) {
-        const an = time * 1.8 + k * Math.PI / 3, rad = u * (0.62 + 0.06 * Math.sin(time * 5 + k));
-        g.fillStyle = PAPERS[k][1];
-        twinkle(g, at.x + Math.cos(an) * rad, at.y + Math.sin(an) * rad, u * (0.08 + (age < 0.6 ? 0.1 * (1 - age / 0.6) : 0)));
-      }
-    }
-    // the lamps: misses before the ceiling comes down
-    const n = game.lamps, lit = game.misses, lx = cx + u * 1.5, ly = cy + u * 0.62;
-    const wide = (n - 1) * u * 0.34 + u * 0.5;
-    put(g, sprite('lamps' + n, wide / 2, u * 0.235, (b) => {
-      sheet(b, round(-wide / 2 * dpr, -9.5 * z, wide * dpr, 19 * z, 9.5 * z), CREAM, 2 * z, dpr);
-      b.fillStyle = '#c4d9dc'; for (let i = 0; i < n; i++) b.fill(circle((i - (n - 1) / 2) * 0.34 * u * dpr, 0, 4.6 * z));
-    }), lx + (n - 1) * u * 0.17, ly);
-    const lamp = sprite('lamp', u * 0.12, u * 0.12, (b) => sheet(b, circle(0, 0, 4.7 * z), '#e2483d', z, dpr));
-    for (let i = 0; i < lit; i++) put(g, lamp, lx + i * u * 0.34, ly);
-    if (lit === n - 1) { g.strokeStyle = '#e2483d'; g.globalAlpha = 0.5 + 0.5 * Math.sin(time * 8); g.lineWidth = u * 0.05; g.beginPath(); g.arc(lx + lit * u * 0.34, ly, u * 0.15, 0, TAU); g.stroke(); g.globalAlpha = 1; }
-  }
-
   function drawParticles(g, dt) {
     const u = L.u;
     for (const p of P) {
@@ -398,72 +202,311 @@ export function createView() {
       p.t += dt;
       if (p.t >= p.life) { p.on = false; continue; }
       const k = p.t / p.life;
-      if (p.kind === 1) {   // a ring
-        g.strokeStyle = p.c; g.globalAlpha = (1 - k) * 0.8; g.lineWidth = Math.max(1, u * 0.08 * (1 - k));
-        g.beginPath(); g.arc(X(p.x), Y(p.y), u * p.r * (0.6 + k * 1.2), 0, Math.PI * 2); g.stroke();
-        continue;
+      if (p.kind === 1) {
+        g.strokeStyle = p.c; g.globalAlpha = 1 - k; g.lineWidth = Math.max(1, u * 0.12 * (1 - k));
+        g.beginPath(); g.arc(X(p.x), Y(p.y), u * p.r * (0.7 + easeOut(k) * 1.1), 0, TAU); g.stroke(); continue;
       }
-      p.vy += (p.kind === 2 ? 0 : 14) * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      g.fillStyle = p.c; g.globalAlpha = 1 - k * k;
-      // a scrap of paper, turning
-      const q = u * p.r * (1 - k * 0.4), a = p.turn + p.t * 7, co = Math.cos(a) * q, si = Math.sin(a) * q, x = X(p.x), y = Y(p.y);
-      g.beginPath(); g.moveTo(x + co * 1.5, y + si * 1.5); g.lineTo(x - si, y + co); g.lineTo(x - co * 1.2, y - si * 1.2); g.lineTo(x + si, y - co); g.fill();
+      if (p.kind === 5) { g.fillStyle = p.c; g.globalAlpha = 0.85 * (1 - k); g.beginPath(); g.arc(X(p.x), Y(p.y), u * p.r * (0.5 + 0.5 * k), 0, TAU); g.fill(); continue; }
+      p.vy += [16, 0, 0, 0.6, 20][p.kind] * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      const x = X(p.x), y = Y(p.y), q = u * p.r;
+      g.globalAlpha = p.kind === 3 ? Math.min(1, (1 - k) * 4) : 1 - k * k;
+      if (p.kind === 2) { g.strokeStyle = p.c; g.lineWidth = q; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - p.vx * u * 0.045, y - p.vy * u * 0.045); g.stroke(); continue; }
+      if (p.kind === 4) {
+        const w = q * Math.max(0.2, Math.abs(Math.cos(p.turn + p.t * 9)));
+        g.fillStyle = GOLD[2]; g.beginPath(); g.ellipse(x, y + q * 0.15, w, q, 0, 0, TAU); g.fill(); g.fillStyle = '#ffce3a'; g.beginPath(); g.ellipse(x, y, w * 0.9, q * 0.9, 0, 0, TAU); g.fill(); continue;
+      }
+      const a = p.turn + p.t * (p.kind === 3 ? 3 : 9), flat = p.kind === 3 ? Math.cos(p.turn + p.t * 7) : 0.8, c = Math.cos(a) * q, s = Math.sin(a) * q;
+      g.fillStyle = p.c; g.beginPath(); g.moveTo(x + c * 1.3, y + s * 1.3); g.lineTo(x - s * flat, y + c * flat); g.lineTo(x - c, y - s); if (p.kind === 3) g.lineTo(x + s * flat, y - c * flat); g.fill();
     }
     g.globalAlpha = 1;
   }
 
+  // ---------- events from the rules ----------
+  const pops = [];      // { x, y, c, t } — popped, waiting for their turn
+  const ripples = [];   // { x, y, t, a } — the chain springs about this place
+  const floats = [];    // { x, y, text, t, n }
+  const seen = new Map();   // id → { s, v } of the last frame: what rolls back leaves a trail
+  const headTurn = turner(), tailTurn = turner();
+  let recoil = -9, swapAt = -9, startled = -9, clock = 0, lid = 0, rolling = false, end = null, blinkAt = 2, chomp = 0, started = false;
+  const ripple = (x, y, t, a) => { ripples.push({ x, y, t, a }); if (ripples.length > 5) ripples.shift(); };
+  function onEvents(game, events, time) {
+    for (const e of events) switch (e.type) {
+      case 'fire': recoil = time; for (let i = 0; i < 5; i++) spawn(CANNON.x + Math.cos(game.angle) * 1.3, CANNON.y - Math.sin(game.angle) * 1.3, Math.cos(game.angle) * 5 + (Math.random() - 0.5) * 4, -Math.sin(game.angle) * 5 + (Math.random() - 0.5) * 4, 0.2, 0.05, '#fff3b0', 2); break;
+      case 'swap': swapAt = time; break;
+      case 'insert': ripple(e.x, e.y, time, 0.1); break;
+      case 'pop': {
+        pops.push({ x: e.x, y: e.y, c: e.color, t: time + e.i * STEP });
+        if (e.i === 0) { ripple(e.x, e.y, time + e.n * STEP, 0.2); startled = time; }
+        break;
+      }
+      case 'rollback': spawn(e.x, e.y, 0, 0, 0.3, 0.6, mainOf(e.color), 1); break;
+      case 'clack': sparks(e.x, e.y, rolling ? 16 : 7, rolling ? 9 : 5); if (rolling) { spawn(e.x, e.y, 0, 0, 0.18, 0.7, '#fff3b0', 5); ripple(e.x, e.y, time, 0.24); } break;
+      case 'chain': floats.push({ x: clamp(e.x, 1.2, W - 1.2), y: Math.max(1.2, e.y - 0.7), text: `×${e.n}`, n: e.n, t: time + 0.06 }); break;
+      case 'gap': spawn(e.x, e.y, 0, 0, 0.4, 0.8, CREAM, 1); sparks(e.x, e.y, 8, 6); break;
+      case 'bonus':
+        if (e.bonus === 'bomb') { spawn(e.x, e.y, 0, 0, 0.22, 2.2, '#ffe08a', 5); spawn(e.x, e.y, 0, 0, 0.4, 1.6, '#ff8a1c', 1); sparks(e.x, e.y, 18, 13); } else spawn(e.x, e.y, 0, 0, 0.5, 1.2, CREAM, 1);
+        break;
+      case 'springOut': startled = time; break;
+      case 'won': {
+        const t = game.tail && game.track.at(game.tail.s);
+        if (t) { sparks(t.x, t.y, 12, 8); for (let i = 0; i < 8; i++) spawn(t.x, t.y, (Math.random() - 0.5) * 8, -3 - Math.random() * 4, 0.7, 0.14, GOLD[i % 3], 0); }
+        end = { won: true, t: time, x: e.x, y: e.y, side: headTurn.side, landed: 0 }; confetti(); break;
+      }
+      case 'failed': end = { won: false, t: time, x: e.x, y: e.y, side: chest.x < e.x - 0.1 ? -1 : chest.x > e.x + 0.1 ? 1 : headTurn.side }; chomp = 0; break;
+    }
+  }
+  function clear() {
+    pops.length = ripples.length = floats.length = 0; seen.clear();
+    for (const p of P) p.on = false;
+    recoil = swapAt = startled = -9; lid = 0; end = null; rolling = false; started = false;
+  }
+
+  // ---------- the frame ----------
+  let last = 0;
+  function begin(c, time) {
+    if (dirty) build();
+    const g = c.ctx, dt = clamp(time - last, 0, 0.05); last = time; clock = time;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, c.W, c.H); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return dt;
+  }
+  const blink = (time) => { if (time > blinkAt + 0.16) blinkAt = time + 1.6 + Math.random() * 2.8; return time < blinkAt ? 0 : Math.sin(clamp((time - blinkAt) / 0.16, 0, 1) * Math.PI); };
+  // the place of an item, with the springing of the chain
+  function place(s, time) {
+    let p = track.at(s), ds = 0;
+    for (const q of ripples) {
+      const age = time - q.t; if (age < 0 || age > 0.6) continue;
+      const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); if (d > 3.2) continue;
+      ds += q.a * Math.exp(-age * 7) * Math.sin(age * 27) * (1 - d / 3.2) * (dx * Math.cos(p.angle) + dy * Math.sin(p.angle) < 0 ? -1 : 1);
+    }
+    if (ds) p = track.at(s + ds);
+    return p;
+  }
+
+  function draw(c, game, { time, hint = false }) {
+    const dt = begin(c, time), g = c.ctx, u = L.u, r = u / 2, items = game.items;
+    const headItem = items[0], over = game.over;
+    // the chest gets uneasy as the toy comes near
+    const want = end && !end.won ? 1 : game.danger > 0 ? 0.25 + game.danger * 0.5 : 0;
+    lid += clamp(want - lid, -dt * 2.5, dt * (end ? 7 : 2.5));
+    const shake = end && !end.won ? (time - end.t < 1.7 ? Math.sin(time * 30) * 0.8 : 0) : game.danger > 0.35 ? Math.sin(time * 26) * Math.max(0, Math.sin(time * 4)) * 0.7 : 0;
+    if (game.danger > 0 && !end) {
+      const k = 0.5 + 0.5 * Math.sin(time * (5 + game.danger * 6));
+      const glow = sprite('glow', u * 2.4, u * 2.4, (b) => { const f = b.createRadialGradient(0, 0, u, 0, 0, u * 2.4); f.addColorStop(0, 'rgba(255,60,30,.75)'); f.addColorStop(1, 'rgba(255,60,30,0)'); b.fillStyle = f; b.fillRect(-u * 2.4, -u * 2.4, u * 4.8, u * 4.8); });
+      g.save(); g.globalAlpha = 0.35 + 0.6 * k; g.translate(X(chest.x), Y(chest.y)); put(g, glow); g.restore();
+    }
+    drawChest(g, X(chest.x), Y(chest.y), r, lid, shake);
+
+    // two edges of one colour pull at each other through the gap
+    for (let i = 0; i < items.length - 1; i++) {
+      const a = items[i], b = items[i + 1];
+      if (!a.roll || a.s - b.s < 1.3) continue;
+      g.fillStyle = mainOf(a.color); g.globalAlpha = 0.55 + 0.4 * Math.sin(time * 22);
+      const n = Math.min(40, Math.floor((a.s - b.s - 1) / 0.42)), run = (time * 5) % 1;
+      for (let k = 0; k < n; k++) { const p = track.at(a.s - 0.6 - (k + run) * 0.42); g.beginPath(); g.arc(X(p.x), Y(p.y), u * 0.09, 0, TAU); g.fill(); }
+      g.globalAlpha = 1;
+    }
+    // the toy from its tail to its head; the balls getting in are drawn over the rest
+    rolling = false;
+    const inward = [];
+    for (let i = items.length - 1; i >= 1; i--) {
+      const it = items[i];
+      if (it.s < gate.s - 0.4) continue;
+      const was = seen.get(it.id), v = was && dt > 0 ? (it.s - was.s) / dt : 0;
+      if (was) was.s = it.s; else seen.set(it.id, { s: it.s });
+      if (it.kind === 'tail') {
+        if (end && end.won) continue;
+        const p = place(it.s, time);
+        g.save(); g.translate(X(p.x), Y(p.y)); T.tail(g, r, game.toy, { turn: time * (game.slowT > 0 ? 1.4 : 4), angle: p.angle, flip: tailTurn.step(p.angle, dt) }); g.restore();
+        continue;
+      }
+      if (it.w < 1 && it.from) { inward.push(it); continue; }
+      const p = place(it.s, time), opt = { roll: it.s * 2, dir: p.angle, bonus: it.bonus };
+      if (v < -1.8) {   // rolling back: a trail where it has just been
+        rolling = true;
+        for (const [d, a] of [[0.75, 0.14], [0.5, 0.22], [0.25, 0.34]]) { const q = track.at(it.s + d); g.globalAlpha = a; drawBall(g, X(q.x), Y(q.y), it.color, opt); }
+        g.globalAlpha = 1;
+      }
+      const fading = it.bonus && it.bonusT < 2.5 && Math.sin(time * 14) > 0.2;   // the bonus is about to go
+      if (fading) opt.bonus = null;
+      drawBall(g, X(p.x), Y(p.y), it.color, opt);
+      if (it.bonus && !fading) { g.strokeStyle = CREAM; g.globalAlpha = 0.45 + 0.4 * Math.sin(time * 6 + it.id); g.lineWidth = u * 0.06; g.beginPath(); g.arc(X(p.x), Y(p.y), u * 0.53, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+    }
+    for (const it of inward) { const p = track.at(it.s), k = easeOut(it.w); drawBall(g, X(it.from.x + (p.x - it.from.x) * k), Y(it.from.y + (p.y - it.from.y) * k), it.color, { roll: it.s * 2, dir: p.angle }); }
+    for (let i = pops.length - 1; i >= 0; i--) {
+      const p = pops[i], age = time - p.t;
+      if (age < 0) { drawBall(g, X(p.x), Y(p.y), p.c, {}, 1 + 0.12 * Math.max(0, 1 + age / 0.09)); continue; }
+      pops.splice(i, 1); chips(p.x, p.y, p.c);
+    }
+    const inside = !end && game.rushTo > 0 && headItem.s < gate.s + 2.2;   // driving out: under the box's gate
+    if (inside) drawHead(g, game, headItem, time, dt);
+    // the box over the start; it hops while the toy rushes out
+    {
+      const hop = game.rushTo > 0 && !over ? Math.sin(time * 34) * u * 0.02 : 0, q = r * gate.k;
+      g.save(); g.translate(X(gate.x) + hop, Y(gate.y) - hop);
+      put(g, sprite('box', q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle }))); g.restore();
+    }
+    if (!end && !inside) drawHead(g, game, headItem, time, dt);
+
+    if (!over) drawAim(g, game, time);
+    for (const s of game.shots) {
+      for (let k = 3; k >= 1; k--) { g.globalAlpha = 0.24 / k; drawBall(g, X(s.x - s.dx * 0.34 * k), Y(s.y - s.dy * 0.34 * k), s.color, {}, 1 - k * 0.12); }
+      g.globalAlpha = 1; drawBall(g, X(s.x), Y(s.y), s.color, { roll: s.y * 1.4, dir: Math.atan2(s.dy, s.dx) });
+    }
+    drawCannon(g, game, time);
+    drawBonus(g, game, time);
+    if (end) drawEnd(g, game, time);
+    drawParticles(g, dt);
+    for (let i = floats.length - 1; i >= 0; i--) {
+      const f = floats[i], age = time - f.t;
+      if (age < 0) continue;
+      if (age > 0.95) { floats.splice(i, 1); continue; }
+      const pop = age < 0.12 ? age / 0.12 * 1.25 : 1 + 0.25 * Math.max(0, 1 - (age - 0.12) / 0.12), size = u * Math.min(1.9, 0.8 + f.n * 0.2);
+      g.save(); g.translate(X(f.x), Y(f.y) - easeOut(age / 0.95) * u * 1.1); g.scale(pop, pop); g.rotate(-0.08);
+      g.globalAlpha = age > 0.6 ? 1 - (age - 0.6) / 0.35 : 1;
+      g.font = `900 ${size.toFixed(1)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.lineWidth = size * 0.34; g.strokeStyle = INK; g.strokeText(f.text, 0, 0); g.lineWidth = size * 0.2; g.strokeStyle = CREAM; g.strokeText(f.text, 0, 0);
+      g.fillStyle = f.n > 3 ? '#8436cf' : f.n > 2 ? '#ee2f33' : '#f08300'; g.fillText(f.text, 0, 0); g.restore();
+    }
+    if (hint) drawHint(g, time);
+  }
+
+  function drawHead(g, game, it, time, dt) {
+    const p = place(it.s + HEAD_ON, time);
+    if (!started) { started = true; headTurn.set(p.angle); }
+    const alone = game.head.alone || game.items.length < 2 || game.items[1].kind === 'tail';
+    const since = time - startled, mood = since < 0.8 ? 'surprised' : game.danger > 0 ? 'danger' : alone && it.s > 2 ? 'alone' : 'calm';
+    const look = mood === 'surprised' && since > 0.12 ? [-0.95, 0.1] : mood === 'calm' ? [0.45 + 0.4 * Math.sin(time * 0.9), 0.25 * Math.sin(time * 1.3)] : undefined;
+    const opt = { mood, t: time, blink: mood === 'surprised' ? 0 : blink(time), look, angle: p.angle, flip: headTurn.step(p.angle, dt) };
+    if (mood === 'danger') opt.jaw = 0.3 + 0.35 * Math.abs(Math.sin(time * 5));
+    g.save(); g.translate(X(p.x), Y(p.y)); T.head(g, L.u / 2, game.toy, opt); g.restore();
+  }
+
+  // won: the head hops away on its spring; failed: it jumps on the chest and munches the gold
+  function drawEnd(g, game, time) {
+    const u = L.u, r = u / 2, age = time - end.t, side = end.side;
+    if (end.won) {
+      const HOP = 0.52, n = Math.floor(age / HOP), k = (age % HOP) / HOP, air = 4 * k * (1 - k);
+      const x = end.x + side * (age * 2.6 + age * age * 0.9), y = end.y - air * 1.7, floor = end.y + 0.75;
+      if (n > end.landed) { end.landed = n; sparks(x, floor, 6, 4); onHop(n); }
+      if (X(x) < -u * 3 || X(x) > L.w + u * 3) return;
+      const len = 0.42 + 0.75 * Math.min(1, air * 1.6), sq = air < 0.25 ? 1 - (0.25 - air) * 0.7 : 1;
+      g.fillStyle = `rgba(52,20,24,${0.3 - air * 0.18})`; g.beginPath(); g.ellipse(X(x), Y(floor), u * (0.7 - air * 0.25), u * 0.18, 0, 0, TAU); g.fill();
+      // the spring that was hidden in its neck
+      const top = Y(y) + r * 0.9, h = len * u;
+      g.lineCap = g.lineJoin = 'round';
+      for (const [c, w] of [[GOLD[3], 0.17], [GOLD[1], 0.11], [GOLD[0], 0.035]]) { g.strokeStyle = c; g.lineWidth = u * w; g.beginPath(); for (let i = 0; i <= 8; i++) g.lineTo(X(x) + (i % 2 ? 0.34 : -0.34) * u, top + h * i / 8); g.stroke(); }
+      g.save(); g.translate(X(x), Y(y)); g.scale(2 - sq, sq); g.rotate(side * (0.12 - 0.3 * k) + (n % 2 ? 0.1 : -0.1));
+      T.head(g, r * 1.1, game.toy, { mood: 'eat', t: 0, jaw: 0.35 + 0.4 * air, angle: side < 0 ? Math.PI : 0, flip: side }); g.restore();
+      return;
+    }
+    const k = Math.min(1, age / 0.38), e = easeOut(k), tx = chest.x - side * 0.35, ty = chest.y - 0.95;
+    const x = end.x + (tx - end.x) * e, y = end.y + (ty - end.y) * e - Math.sin(k * Math.PI) * 1.1, n = Math.floor((age - 0.38) / 0.35);
+    if (k === 1 && n >= chomp && chomp < 5) { chomp = n + 1; for (let i = 0; i < 6; i++) spawn(chest.x + (Math.random() - 0.5) * 1.4, chest.y - 0.5, (Math.random() - 0.5) * 7, -5 - Math.random() * 5, 0.9, 0.19, GOLD[1], 4); onChomp(n); }
+    g.save(); g.translate(X(x), Y(y)); T.head(g, r * (1 + 0.18 * e), game.toy, { mood: 'eat', t: time, angle: side < 0 ? Math.PI - 0.3 : 0.3, flip: side }); g.restore();
+  }
+  let onHop = () => {}, onChomp = () => {};
+
+  // the line of the aim in the colour of the ball, and the place in the chain where it gets in
+  function drawAim(g, game, time) {
+    const u = L.u, { pts, len, hit } = game.path(), color = game.current;
+    const dot = sprite(`dot${color}`, u * 0.16, u * 0.16, (b) => { b.fillStyle = 'rgba(74,28,20,.55)'; b.beginPath(); b.arc(0, u * 0.015, u * 0.14, 0, TAU); b.fill(); b.fillStyle = CREAM; b.beginPath(); b.arc(0, 0, u * 0.12, 0, TAU); b.fill(); b.fillStyle = color === RAINBOW ? '#ff5aa0' : mainOf(color); b.beginPath(); b.arc(0, 0, u * 0.085, 0, TAU); b.fill(); });
+    const gap = 0.5, far = hit ? len - 0.45 : Math.min(len, 20);   // a shot that flies away: only the beginning of its way
+    let d = 1.75 + (time * 1.7) % gap, from = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], l = Math.hypot(bx - ax, by - ay);
+      for (; d < Math.min(from + l, far); d += gap) { const k = (d - from) / l; g.save(); if (!hit) g.globalAlpha = 1 - d / far; g.translate(X(ax + (bx - ax) * k), Y(ay + (by - ay) * k)); put(g, dot); g.restore(); }
+      from += l;
+    }
+    if (!hit) return;
+    const i = game.items.findIndex((it) => it.id === hit.id), it = game.items[i], ahead = hit.ahead && it.kind !== 'head';
+    g.globalAlpha = 0.5; drawBall(g, X(hit.x), Y(hit.y), color, {}, 0.92); g.globalAlpha = 1;
+    // a bright wedge across the groove between the two balls
+    const p = track.at(it.s + (ahead ? 0.5 : -0.5)), pulse = 0.5 + 0.5 * Math.sin(time * 9), h = u * (0.6 + 0.05 * pulse);
+    g.save(); g.translate(X(p.x), Y(p.y)); g.rotate(p.angle);
+    g.lineCap = 'round';
+    for (const [c, w] of [[INK, 0.26], [CREAM, 0.18], [color === RAINBOW ? '#ff5aa0' : mainOf(color), 0.09]]) { g.strokeStyle = g.fillStyle = c; g.lineWidth = u * w; g.beginPath(); g.moveTo(0, -h); g.lineTo(0, h); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.arc(0, s * h, u * (w * 0.5 + 0.05), 0, TAU); g.fill(); } }
+    g.restore();
+  }
+
+  function drawCannon(g, game, time) {
+    const r = L.u / 2, back = Math.max(0, 1 - (time - recoil) / 0.2), swap = (time - swapAt) / 0.18, angle = -game.angle, moving = swap < 1;
+    const idle = game.over || moving;
+    g.save(); g.translate(L.cannon.x, L.cannon.y);
+    T.cannon(g, r, { angle, recoil: back, color: idle || time - recoil < 0.07 ? null : nameOf(game.current), next: game.over || moving ? null : nameOf(game.next) });
+    if (moving && !game.over) {   // the two change places
+      const e = easeOut(clamp(swap, 0, 1)), a = [Math.cos(angle) * r * 1.28, Math.sin(angle) * r * 1.28], b = [r * 2.35, r * 1.3];
+      for (const [c, p, q, bend] of [[game.next, a, b, -1], [game.current, b, a, 1]]) { const h = Math.sin(e * Math.PI) * r * 0.9 * bend; drawBall(g, p[0] + (q[0] - p[0]) * e + h, p[1] + (q[1] - p[1]) * e - h, c, {}, 0.85); }
+    }
+    g.restore();
+  }
+  // the bonus at work: its badge, the ring runs out
+  function drawBonus(g, game) {
+    const on = [];
+    if (game.slowT > 0) on.push(['slow', 3, game.slowT, 6]);
+    if (game.backT > 0) on.push(['back', 0, game.backT, 2.2]);
+    on.forEach(([bonus, color, left, all], i) => {
+      const u = L.u, x = L.cannon.x - u * (2.3 + i * 1.6), y = L.cannon.y + u * 0.2, r = u * 0.66;
+      g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = u * 0.24; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+      g.strokeStyle = GOLD[1]; g.lineWidth = u * 0.14; g.beginPath(); g.arc(x, y, r, -TAU / 4, -TAU / 4 + TAU * clamp(left / all, 0.01, 1)); g.stroke();
+      drawBall(g, x, y, color, { bonus });
+      const size = u * 0.52; g.font = `900 ${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.lineWidth = size * 0.3; g.strokeStyle = CREAM; g.strokeText(String(Math.ceil(left)), x, y - u * 1.08); g.fillStyle = INK; g.fillText(String(Math.ceil(left)), x, y - u * 1.08);
+    });
+  }
   // the first level: a finger sliding under the cannon, arrows both ways
   function drawHint(g, time) {
-    const u = L.u, y = Math.min(L.h - u * 0.9, L.cannon.y + u * 1.9), k = Math.sin(time * 2.2);
-    const x = L.cannon.x + k * u * 1.6;
-    g.globalAlpha = 0.85;
-    g.strokeStyle = CREAM; g.lineWidth = Math.max(2, u * 0.08); g.lineCap = 'round';
-    for (const s of [-1, 1]) {
-      const ax = L.cannon.x + s * u * 2.7;
-      g.beginPath(); g.moveTo(ax - s * u * 0.3, y - u * 0.28); g.lineTo(ax, y); g.lineTo(ax - s * u * 0.3, y + u * 0.28); g.stroke();
+    const u = L.u, y = Math.min(L.h - u * 0.6, L.cannon.y + u * 1.85), x = L.cannon.x + Math.sin(time * 2.2) * u * 1.6;
+    g.lineCap = g.lineJoin = 'round';
+    for (const [c, w] of [[INK, 0.24], [CREAM, 0.13]]) {
+      g.strokeStyle = c; g.lineWidth = u * w; g.beginPath();
+      for (const s of [-1, 1]) { const a = L.cannon.x + s * u * 2.7; g.moveTo(a - s * u * 0.25, y - u * 0.25); g.lineTo(a, y); g.lineTo(a - s * u * 0.25, y + u * 0.25); }
+      g.stroke();
     }
-    g.globalAlpha = 0.95;
-    put(g, sprite('finger', u * 0.4, u * 0.4, (b) => { const r = u * 0.4 * dpr; sheet(b, circle(0, 0, r), CREAM, 3 * dpr * u / 40, dpr); b.fillStyle = '#c4d9dc'; b.fill(circle(0, 0, r * 0.55)); }), x, y);
-    g.globalAlpha = 1;
+    g.fillStyle = INK; g.beginPath(); g.arc(x, y, u * 0.42, 0, TAU); g.fill(); g.fillStyle = CREAM; g.beginPath(); g.arc(x, y, u * 0.36, 0, TAU); g.fill(); g.fillStyle = '#f2bd4a'; g.beginPath(); g.arc(x, y, u * 0.2, 0, TAU); g.fill();
   }
 
   // ---------- the home screen ----------
-  // a bunch of big bubbles between the name and the play button; on a low screen — two smaller ones beside the button.
-  // (y0, y1: the free height, CSS pixels)
+  // a ring of a groove between the name and the play button: the duck and the dragon chase each other round the chest.
+  // On a low screen only their heads, beside the button. (y0, y1: the free height, CSS px)
+  const home = { track: null, pts: [], r: 16, cy: 0, turns: [turner(), turner(), turner(), turner()] };
   function layoutHome(y0, y1) {
-    const ROWS = [[0, 1, 2, 3], [4, 5, 0], [2, 1]];
-    let r = Math.min((y1 - y0) / 6, L.w / 10.4, 62), at = [L.w / 2], cy = (y0 + y1) / 2;
-    if (r < 20) { r = Math.min(L.h * 0.085, L.w * 0.032); at = [L.w * 0.19, L.w * 0.81]; cy = L.h * 0.52; }
-    if (r !== nest.r) for (const k of [...sprites.keys()]) if (typeof k === 'number' && k < 0) sprites.delete(k);
-    nest.r = r; nest.list.length = 0;
-    for (const x of at) ROWS.forEach((row, j) => row.forEach((v, i) => nest.list.push({ v, x: x + (i - (row.length - 1) / 2) * r * 2, y: cy + (j - 1) * r * 1.732 })));
+    const h = y1 - y0 - 16, w = Math.min(L.w - 34, 460, h * 1.5);
+    home.cy = (y0 + y1) / 2; dirty = true;
+    if (h < 150) { home.track = null; home.r = clamp(L.h * 0.06, 14, 34); return; }
+    const r = clamp(Math.min(w, h * 1.1) / 19, 9, 22), a = w / 2 - r * 1.4, b = Math.min(h / 2, w * 0.46) - r * 1.4, pts = [];
+    for (let i = -2; i <= 34; i++) { const t = i / 32 * TAU, q = 1 - 0.09 * Math.cos(4 * t) - 0.05; pts.push([L.w / 2 + Math.cos(t) * a * q * 1.1, home.cy + Math.sin(t) * b * q * 1.1]); }
+    home.r = r; home.track = makeTrack(pts);
+    const all = home.track.length; let s = 0, e = all;   // the two spare steps at both ends: the ring closes from step 2 to step 34
+    const near = (p, q) => Math.hypot(p.x - q[0], p.y - q[1]) < 1.5;
+    while (s < all && !near(home.track.at(s), pts[2])) s += 0.5;
+    while (e > 0 && !near(home.track.at(e), pts[34])) e -= 0.5;
+    home.from = s; home.len = e - s; home.pts = [];
+    for (let q = s; q <= e + 2; q += 2) { const p = home.track.at(q); home.pts.push([p.x, p.y]); }
   }
   function drawHome(c, time) {
-    const g = c.ctx;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.W, c.H); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    nest.list.forEach((b, i) => put(g, bubbleOf(b.v, nest.r), b.x, b.y + Math.sin(time * 1.5 + b.x * 0.012) * nest.r * 0.09, 1, Math.sin(time * 1.1 + i * 1.7) * 0.07 || 0.0001));
+    const dt = begin(c, time), g = c.ctx, r = home.r;
+    if (!home.track) {
+      T.TOYS.forEach((toy, i) => { g.save(); g.translate(L.w * (i ? 0.8 : 0.2), L.h * 0.52); T.head(g, r, toy, { t: time, blink: blink(time + i * 0.7), angle: i ? Math.PI : 0 }); g.restore(); });
+      return;
+    }
+    const at = (s) => home.track.at(home.from + ((s % home.len) + home.len) % home.len);
+    const n = Math.max(3, Math.floor((home.len / 2 / r - 8.6) / 2));   // balls in each, a little way left between the two
+    drawChest(g, L.w / 2, home.cy + r * 0.4, r * 1.35, 0.5 + 0.5 * Math.sin(time * 0.8), 0);
+    T.TOYS.forEach((toy, i) => {
+      const s0 = time * r * 1.5 + i * home.len / 2, one = (s, f) => { const p = at(s); g.save(); g.translate(p.x, p.y); f(p); g.restore(); };
+      const te = s0 - r * (2.4 + n * 2);
+      one(te, (p) => T.tail(g, r, toy, { turn: time * 4, angle: p.angle, flip: home.turns[i + 2].step(p.angle, dt) }));
+      for (let k = n - 1; k >= 0; k--) one(s0 - r * (2.4 + k * 2), (p) => T.ball(g, r, (k * 2 + (k >> 2) + i) % 5, { roll: s0 / r - k * 2, dir: p.angle }));
+      one(s0, (p) => T.head(g, r, toy, { t: time, blink: i ? 0 : blink(time), angle: p.angle, flip: home.turns[i].step(p.angle, dt), look: [0.5 + 0.4 * Math.sin(time + i), 0.2 * Math.sin(time * 1.4)] }));
+    });
   }
 
   return {
-    L, layout, draw, setScene, layoutHome, drawHome, onEvents, busy, clear,
-    set onLand(fn) { onLand = fn; },
-    // the cup of the next bubble: a tap there swaps
+    L, layout, draw, setScene, layoutHome, drawHome, onEvents, clear,
+    set onHop(f) { onHop = f; }, set onChomp(f) { onChomp = f; },
+    // the cup of the next ball: a tap there swaps
     onNext: (px, py) => Math.hypot(px - L.nextAt.x, py - L.nextAt.y) < L.nextAt.r,
     // a screen point → the angle from the cannon (a mouse aims at it)
     angleTo: (px, py) => Math.atan2(L.cannon.y - py, px - L.cannon.x),
   };
-}
-
-function easeOut(k) { return 1 - (1 - k) * (1 - k); }
-function twinkle(g, x, y, r) {
-  g.beginPath();
-  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rad = i % 2 ? r * 0.38 : r; g.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
-  g.closePath(); g.fill();
-}
-const hexCache = new Map();
-function hexA(hex, a) {
-  const k = hex + a;
-  let s = hexCache.get(k);
-  if (!s) { const n = parseInt(hex.slice(1), 16); s = `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; hexCache.set(k, s); }
-  return s;
 }

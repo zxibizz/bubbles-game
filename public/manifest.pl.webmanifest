@@ -1,14 +1,14 @@
 {
   "name": "Bańki",
   "short_name": "Bańki",
-  "description": "Strzelaj i przebijaj kolorowe bańki: bez reklam, działa offline",
+  "description": "Zatrzymaj nakręcaną zabawkę, zanim dotrze do skrzyni: łącz po trzy kulki. Bez reklam, działa offline",
   "lang": "pl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

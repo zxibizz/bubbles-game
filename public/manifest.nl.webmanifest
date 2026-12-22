@@ -1,14 +1,14 @@
 {
   "name": "Bellen",
   "short_name": "Bellen",
-  "description": "Schiet en laat kleurige bellen knallen: geen reclame, werkt offline",
+  "description": "Stop het opwindspeeltje voor het bij de schatkist is: maak rijtjes van drie. Geen reclame, werkt offline",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

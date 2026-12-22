@@ -1,14 +1,14 @@
 {
   "name": "Burbujas",
   "short_name": "Burbujas",
-  "description": "Dispara y explota burbujas de colores: sin anuncios, funciona sin conexión",
+  "description": "Frena al juguete de cuerda antes de que llegue al cofre: junta tres bolas. Sin anuncios, funciona sin conexión",
   "lang": "es",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,14 +1,14 @@
 {
   "name": "Baloncuklar",
   "short_name": "Baloncuklar",
-  "description": "Renkli baloncukları vur ve patlat: reklam yok, çevrimdışı çalışır",
+  "description": "Kurmalı oyuncağı sandığa varmadan durdur: üç topu bir araya getir. Reklam yok, çevrimdışı çalışır",
   "lang": "tr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

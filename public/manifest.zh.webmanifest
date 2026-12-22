@@ -1,14 +1,14 @@
 {
   "name": "泡泡",
   "short_name": "泡泡",
-  "description": "发射并戳破彩色泡泡：无广告，可离线游玩",
+  "description": "在发条玩具爬到宝箱之前拦住它：三个同色球即可消除。无广告，可离线游玩",
   "lang": "zh",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

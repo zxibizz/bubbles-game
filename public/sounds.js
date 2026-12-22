@@ -1,8 +1,8 @@
 // The game's sounds. Pops, knocks and thuds are recordings (CC0, OpenGameArt; sources in CREDITS.md), public/sfx/*.wav,
 // loaded once on the first sound and played through the kit's effects bus; until they are loaded (or offline before
-// the first load) the kit's notes stand in. The short tunes (a cleared field, a lost one, the stars) are the kit's notes.
-// A cascade climbs: the pops of one shot go up a pentatonic scale one after another, the bubbles that fall land lower,
-// so a big shot sounds like a run. Soft and low (the owner on Bounce: "too high, they cut"): a low-pass over all, the
+// the first load) the kit's notes stand in. The short tunes (a level passed, a lost one, the stars) are the kit's notes.
+// A cascade climbs: the pops of one shot go up a pentatonic scale one after another, and
+// every link of a chain reaction starts higher. Soft and low (the owner on Bounce: "too high, they cut"): a low-pass over all, the
 // notes under about 1 kHz.
 import { note, knock, semi, vary, haptic, live, fxBus } from './kit/audio.js';
 
@@ -57,7 +57,7 @@ export const sfx = {
   shoot() { if (!play('shoot', { vol: 0.35, rate: 0.9 * vary(0.03), lp: 2600 })) note(300, { type: 'sine', vol: 0.1, dur: 0.12, to: 520 }); },
   swap() { if (!play('swap', { vol: 0.5, rate: 0.8 })) note(392, { type: 'triangle', vol: 0.08, dur: 0.08, lp: 1600 }); },
   wall(x) { const t = now(); if (t - wallAt < 0.05) return; wallAt = t; if (!play('wall', { rate: 0.85 * vary(0.05), vol: 0.35, lp: 2200, pan: panOf(x) })) knock(0.2, { f: 330 }); },
-  // the bubble stays without popping anything
+  // a ball gets into the chain
   stick(x) { if (!play('stick', { vol: 0.55, rate: 0.95 * vary(0.04), lp: 2400, pan: panOf(x) })) knock(0.4, { f: 200 }); },
   // the i-th pop of a shot, `delay` seconds from now: the recording tuned up the scale, a soft round note under it
   pop(i, delay, x) {
@@ -67,16 +67,38 @@ export const sfx = {
     note(f, { type: 'sine', vol: ok ? 0.07 : 0.14, a: 0.003, dur: 0.16, delay, to: f * 1.06 });
     if (i === 0) haptic(12);
   },
-  // a bubble that fell lands at the bottom
-  land(i, delay, x) {
-    if (i > 14) return;   // a big fall is a patter, not a crackle
-    if (!play('plop', { rate: semi(0.8, -LADDER[i % 6] * 0.4) * vary(0.05), vol: 0.45, delay, lp: 2400, pan: panOf(x) })) note(220, { type: 'sine', vol: 0.06, dur: 0.08, delay });
+  // the piece ahead of a gap rolls back: a ratchet running quicker and higher
+  rollback(x) {
+    let at = 0;
+    for (let k = 0; k < 7; k++) { if (!play('swap', { rate: 0.8 + k * 0.09, vol: 0.4, delay: at, lp: 3000, pan: panOf(x) })) knock(0.15, { f: 300 + k * 30, delay: at }); at += 0.085 - k * 0.009; }
   },
-  // a fall of n bubbles: a falling glide, then the patter
-  fall(n) {
-    for (let k = 0; k < Math.min(3, 1 + n / 5); k++) note(semi(523, -k * 3), { type: 'sine', vol: 0.05, dur: 0.18, delay: 0.05 + k * 0.07, to: semi(523, -k * 3 - 5) });
-    if (n >= 6) haptic([15, 25, 15]);
+  // two pieces meet: tin on tin; hard after a roll back, a light touch when the tail only catches up
+  clack(x, hard) {
+    if (!play('stick', { rate: hard ? 0.75 : 1.1, vol: hard ? 0.9 : 0.35, lp: 3200, pan: panOf(x) })) knock(hard ? 0.8 : 0.3, { f: 180 });
+    if (!hard) return;
+    play('wall', { rate: 1.3, vol: 0.6, lp: 4000, pan: panOf(x) });
+    note(740, { type: 'triangle', vol: 0.05, dur: 0.2, lp: 2600 });
+    haptic(20);
   },
+  // the n-th link of a chain reaction: a chord up the scale with it
+  chain(n) {
+    const base = semi(294, LADDER[Math.min(6, n - 1)]);
+    for (const [i, s] of [0, 4, 7].entries()) note(semi(base, s), { type: 'triangle', vol: 0.1, dur: 0.2, delay: 0.05 + i * 0.05, lp: 2200 });
+    haptic([12, 20, 12]);
+  },
+  gap() { for (const [i, n] of [12, 19].entries()) note(semi(330, n), { type: 'sine', vol: 0.07, dur: 0.14, delay: i * 0.07 }); },
+  bonus(kind) {
+    if (kind === 'bomb') return sfx.boom(0);
+    if (kind === 'rainbow') return sfx.rainbow();
+    play('rainbow', { vol: 0.5, rate: kind === 'slow' ? 0.6 : 0.8 });
+    const up = kind === 'slow' ? [12, 7, 4, 0] : [7, 5, 7, 0];
+    for (const [i, n] of up.entries()) note(semi(262, n), { type: 'triangle', vol: 0.08, dur: 0.2, delay: 0.05 + i * (kind === 'slow' ? 0.12 : 0.07), to: semi(262, n - 1), lp: 1800 });
+  },
+  // the spring has run down: ticks slower and slower
+  springOut() { let at = 0; for (let k = 0; k < 6; k++) { play('swap', { rate: 1.1 - k * 0.1, vol: 0.5, delay: at, lp: 2600 }); at += 0.05 + k * 0.035; } note(392, { type: 'sine', vol: 0.09, dur: 0.5, to: 196 }); },
+  tock(k) { if (!play('wall', { rate: 0.6 + k * 0.25, vol: 0.25 + 0.3 * k, lp: 1600 })) knock(0.2, { f: 220 }); },
+  hop(n) { play('plop', { rate: 0.8 + n * 0.1, vol: 0.5, lp: 2600 }); note(semi(262, n * 3), { type: 'sine', vol: 0.12, dur: 0.24, to: semi(262, n * 3 + 9) }); },
+  chomp(n) { if (n === 0) play('ceiling', { vol: 0.7, rate: 1.1, lp: 2200 }); play('stick', { rate: 0.8 + (n % 2) * 0.15, vol: 0.6, lp: 2200 }); },
   boom(delay) {
     if (!play('boom', { rate: 0.95 * vary(0.05), vol: 0.75, lp: 1600, delay })) knock(1, { f: 90, delay });
     note(110, { type: 'sine', vol: 0.2, dur: 0.35, to: 45, delay });
@@ -85,18 +107,6 @@ export const sfx = {
   rainbow() {
     play('rainbow', { vol: 0.5, rate: 1.05 });
     for (const [i, n] of [0, 4, 7, 12, 16].entries()) note(semi(392, n), { type: 'triangle', vol: 0.07, dur: 0.16, delay: 0.05 + i * 0.05, lp: 2000 });
-  },
-  // a big shot: a short climb, higher with the size
-  cheer(n) {
-    const base = semi(392, Math.min(7, Math.floor(n / 6) * 2));
-    for (const [i, s] of [0, 4, 7, 12].entries()) note(semi(base, s), { type: 'triangle', vol: 0.08, dur: 0.15, delay: 0.25 + i * 0.06, lp: 1800 });
-  },
-  // a lamp lit: a soft warning; the ceiling comes down: a heavy thud
-  lamp(n, of) { note(semi(294, -n), { type: 'triangle', vol: 0.05 + 0.02 * (n / of), dur: 0.12, delay: 0.08, lp: 1200 }); },
-  ceiling() {
-    if (!play('ceiling', { vol: 0.8, rate: 0.85, lp: 1800 })) knock(1, { f: 120 });
-    note(98, { type: 'sine', vol: 0.18, dur: 0.4, to: 70 });
-    haptic(45);
   },
   failed() {
     for (const [i, n] of [7, 4, 0, -5].entries()) note(semi(330, n), { type: 'triangle', vol: 0.15, a: 0.01, dur: 0.3, delay: i * 0.14, lp: 1800 });

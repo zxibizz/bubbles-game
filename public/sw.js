@@ -3,12 +3,9 @@
 const VERSION = '0.2.0';
 const ASSETS = [
   './',
-  'bot.js',
   'chain-bot.js',
   'chain.js',
   'client.js',
-  'core.js',
-  'hex.js',
   'hubnav.js',
   'icons/apple-touch-icon.png',
   'icons/favicon-64.png',
@@ -52,7 +49,6 @@ const ASSETS = [
   'lang/ru.js',
   'lang/tr.js',
   'lang/zh.js',
-  'levels.js',
   'manifest.de.webmanifest',
   'manifest.es.webmanifest',
   'manifest.fr.webmanifest',
@@ -66,7 +62,6 @@ const ASSETS = [
   'manifest.tr.webmanifest',
   'manifest.webmanifest',
   'manifest.zh.webmanifest',
-  'paper.js',
   'sfx/boom.wav',
   'sfx/ceiling.wav',
   'sfx/plop.wav',

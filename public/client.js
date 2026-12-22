@@ -1,11 +1,13 @@
-// The page: screens and input; the rules are in core.js, the drawing in view.js. The shell (window, canvas, sound,
+// The page: screens and input; the rules are in chain.js, the drawing in view.js. The shell (window, canvas, sound,
 // saving, updates, languages, settings) comes from kit/.
 //
 // Aiming (the owner: "a finger on the screen with a line, not a stick; the finger must not cover the field"): the
 // finger goes down anywhere — under the cannon is the natural place — and moving it sideways turns the cannon, the
-// line and the ghost bubble show where the shot will go; letting go shoots. The turn is relative to where the finger
-// went down, so no part of the field has to be touched. A tap on the next bubble's cup swaps the two. A mouse aims at
+// line and the mark in the chain show where the shot will get in; letting go shoots. The turn is relative to where the
+// finger went down, so no part of the field has to be touched. A tap on the next ball's cup swaps the two. A mouse aims at
 // the pointer and shoots on a click; the arrows turn, Space shoots, Shift or Down swaps.
+//
+// The toy crawls in real time, so the game stops whenever nobody looks: the pause, a hidden page, a lost focus.
 import { IN_HUB } from './lang.js';   // first: it puts the words into the page
 import { initNav, toHub } from './hubnav.js';
 import { VERSION } from './version.js';
@@ -17,17 +19,15 @@ import { initUpdate, home as updateHome } from './kit/update.js';
 import { addIcons } from './kit/icons.js';
 import { $, on, sheet, langSheet, settingsSheet, anySheetOpen, closeTopSheet, versionLabel } from './kit/ui.js';
 import { perfStrip } from './kit/perf.js';
-import { Game, parse, MIN_ANGLE, rng, RAINBOW } from './core.js';
-import { LEVELS } from './levels.js';
-import { botChoose } from './bot.js';
-import { createView, paintThumb, STEP } from './view.js';
-import { nameCanvas } from './paper.js';
+import { ToyGame, LEVELS, MIN_ANGLE, RAINBOW, W, rng } from './chain.js';
+import { botChoose } from './chain-bot.js';
+import { createView, paintThumb, paintSpring, nameCanvas, STEP } from './view.js';
 import { sfx } from './sounds.js';
 
 addIcons({
   burst: 'M12 2l1.8 4.3L18 4l-1.2 4.6L21.5 10l-4 2.6 2.8 3.9-4.8-.4-.6 4.8L12 18l-2.9 2.9-.6-4.8-4.8.4 2.8-3.9-4-2.6L7.2 8.6 6 4l4.2 2.3z',
 });
-const SET_KEY = 'bubbles.settings', SAVE_KEY = 'bubbles.save';
+const SET_KEY = 'bubbles.settings', SAVE_KEY = 'bubbles.toys';
 const settings = loadSettings(SET_KEY, { vol: 0.7, music: 0, haptic: true });
 // stars: the best of every level (0 — not passed); at: the level the play button starts
 const progress = { stars: [], at: 0, ...load(SAVE_KEY, 1, {}) };
@@ -35,7 +35,7 @@ const saveSettings = () => save(SET_KEY, settings);
 const saveProgress = () => save(SAVE_KEY, progress);
 initAudio(settings);
 const query = new URLSearchParams(location.search);
-const WON_CARD = 1.7, FAILED_CARD = 1.2;   // seconds from the end to the card
+const WON_CARD = 2.3, FAILED_CARD = 2.1;   // seconds from the end to the card
 const TURN = (Math.PI - 2 * MIN_ANGLE) / 300;   // radians a CSS pixel of the finger: 300 px sweep the whole fan
 const KEY_TURN = 1.5;                     // radians a second with the arrows
 const bot = query.has('bot');
@@ -50,6 +50,8 @@ if (query.has('level')) progress.at = Math.max(0, Math.min(LEVELS.length - 1, Nu
 let mode = 'home', game = null, time = 0, endAt = 0, keys = 0, queued = false;
 let drag = null;   // { id, x0, a0, t0, moved, mouse }
 
+let shownSpring = 1, paintedSpring = -1;   // the gauge: as shown, as last painted
+
 // ---------- screen ----------
 let c = null, back = null, fresh = true;
 const view = createView(), L = view.L;
@@ -61,16 +63,17 @@ function resize() {
   c = makeCanvas(document.body, c, density);
   back = makeCanvas(document.body, back, { ...density, id: 'back' });   // (the first time it goes first in the page: under)
   view.layout(c, win, back);
+  paintedSpring = -1;
   layHome();
   fresh = true;
 }
-// the name: drawn as cut paper, its size from the styles by the number of its letters
+// the name: drawn as enamel letters, its size from the styles by the number of its letters
 {
   const h = document.querySelector('#home h1'), name = t('app.name');
   h.style.setProperty('--n', Math.max(6, [...name].reduce((n, ch) => n + (ch > '\u2e7f' ? 1.4 : 1), 0))); h.setAttribute('aria-label', name);
   h.replaceChildren(document.createElement('canvas'));
 }
-// the home screen: the name and the bubbles between it and the play button
+// the home screen: the name and the toys between it and the play button
 function layHome() {
   if ($('home').hidden) return;
   const h = document.querySelector('#home h1'), st = getComputedStyle(h);
@@ -81,80 +84,95 @@ function layHome() {
 initShell({ resize });
 const perf = perfStrip();
 
-function hud() {
+// the top row: the level and the spring, painted again only while it unwinds
+function hud(dt = 0) {
   const lv = String(game.level + 1);
   if ($('hudLevel').textContent !== lv) $('hudLevel').textContent = lv;
+  shownSpring += (game.spring - shownSpring) * Math.min(1, dt * 7);
+  if (Math.abs(shownSpring - game.spring) < 0.002) shownSpring = game.spring;
+  if (shownSpring === paintedSpring) return;
+  const host = $('hudSpring'), w = host.clientWidth;
+  if (!w) return;
+  paintedSpring = shownSpring;
+  paintSpring(host.firstElementChild, w, host.clientHeight, Math.min(3, devicePixelRatio || 1), shownSpring);
+  host.setAttribute('aria-valuenow', String(Math.round(game.spring * 100)));
 }
-view.onLand = (i, x) => { if (mode !== 'home') sfx.land(i, 0, x); };
+view.onHop = (n) => sfx.hop(n);
+view.onChomp = (n) => sfx.chomp(n);
+let rolledAt = -9, tockAt = 0;
+const flying = new Map();   // the shots of the last frame: a turn of dx is a knock on the wall
 function events(g) {
   view.onEvents(g, g.events, time);
-  let pops = 0, popped = false;
-  for (const e of g.events) if (e.type === 'pop' || e.type === 'boom') popped = true;
   for (const e of g.events) {
     switch (e.type) {
       case 'fire': sfx.shoot(); break;
-      case 'wall': sfx.wall(e.x); break;
-      case 'stick': if (!popped) sfx.stick(e.x); break;
-      case 'pop': if (pops < 14) sfx.pop(pops, e.step * STEP, e.x); pops++; break;
-      case 'boom': sfx.boom(e.step * STEP); break;
-      case 'fall': { const n = e.list.length; setTimeout(() => { if (mode === 'play' || mode === 'won') sfx.fall(n); }, ((e.after + 1) * STEP + 0.05) * 1000); break; }
-      case 'cascade': if (e.popped + e.fell >= 10) sfx.cheer(e.popped + e.fell); break;
-      case 'rainbow': sfx.rainbow(); break;
+      case 'insert': sfx.stick(e.x); break;
+      case 'pop': if (e.i < 14) sfx.pop(e.i + (e.depth - 1) * 2, e.i * STEP, e.x); break;
+      case 'rollback': rolledAt = time; sfx.rollback(e.x); break;
+      case 'clack': sfx.clack(e.x, time - rolledAt < 1.5); rolledAt = -9; break;
+      case 'chain': sfx.chain(e.n); break;
+      case 'gap': sfx.gap(); break;
+      case 'bonus': sfx.bonus(e.bonus); break;
       case 'swap': sfx.swap(); break;
-      case 'lamp': sfx.lamp(e.n, g.lamps); break;
-      case 'drop': sfx.ceiling(); break;
+      case 'springOut': sfx.springOut(); break;
+      case 'danger': tockAt = 0; break;
       case 'failed': mode = 'failed'; endAt = time; drag = null; sfx.failed(); break;
       case 'won': mode = 'won'; endAt = time; drag = null; sfx.won(); finish(); break;
     }
   }
   g.events.length = 0;
+  for (const s of g.shots) { const was = flying.get(s.id); if (was !== undefined && was * s.dx < 0) sfx.wall(s.x); flying.set(s.id, s.dx); }
+  if (!g.shots.length) flying.clear();
+  // a clock by the chest, quicker as the toy comes nearer
+  if (g.danger > 0 && !g.over && time > tockAt) { tockAt = time + 0.85 - 0.5 * g.danger; sfx.tock(g.danger); }
 }
 
 // The bot's hand: it picks a shot, turns the cannon there at a finger's pace, waits a moment and shoots (?bot).
 function botHand() {
-  let target = null, wait = 0, rand = rng(7), of = null;
+  let target = null, wait = 0, of = null;
+  const rand = rng(7);
   return (g, dt) => {
-    if (of !== g) { of = g; target = null; }
-    if (g.state !== 'aim') { target = null; return; }
+    if (of !== g) { of = g; target = null; wait = 0.8; }
+    wait -= dt;
+    if (g.over || wait > 0) return;
     if (target === null) {
-      const m = botChoose(g, rand, 1, 150);
+      const m = botChoose(g, rand);
       if (m.swap) g.swap();
-      target = m.angle; wait = 0.35;
+      target = m.angle;
     }
-    const d = target - g.angle, step = 2.2 * dt;
+    const d = target - g.angle, step = 5 * dt;
     if (Math.abs(d) > step) { g.aim(g.angle + Math.sign(d) * step); return; }
     g.aim(target);
-    wait -= dt;
-    if (wait <= 0) { g.fire(); target = null; }
+    if (g.fire()) { target = null; wait = 0.55; }
   };
 }
 const botPlay = botHand();
 
 loop((dt, now) => {
-  const t0 = performance.now();
-  time += dt;
+  const t0 = performance.now(), prev = loop.prev ?? now;
+  loop.prev = now;
+  if (mode === 'pause' && !fresh) return;   // nothing moves
+  if (mode !== 'pause') time += dt;
   if (mode === 'play' || mode === 'won' || mode === 'failed') {
     if (mode === 'play') {
       if (bot) botPlay(game, dt);
       else if (keys) game.aim(game.angle - keys * KEY_TURN * dt);
-      if (queued && game.state === 'aim') { queued = false; game.fire(); }
+      if (queued && game.fire()) queued = false;
+      game.advance(dt);
     }
-    game.advance(dt);
     events(game);
-    hud();
+    hud(dt);
     if (mode === 'won' && time - endAt > WON_CARD && $('won').hidden) showWon();
     if (mode === 'failed' && time - endAt > FAILED_CARD && $('failed').hidden) showFailed();
   }
-  if (mode === 'pause' && !view.busy(time) && !perf && !fresh) return;   // nothing moves
   fresh = false;
-  const hint = mode === 'play' && game.level === 0 && totalStars() === 0 && game.shots < 2 && !drag;
+  const hint = mode === 'play' && game.level === 0 && totalStars() === 0 && game.fired < 2 && !drag && !bot;
   if (mode === 'home') view.drawHome(c, time);
   else view.draw(c, game, { time, hint });
   if (perf) perf.draw(c.ctx, c.W, c.H, c.dpr, `v${VERSION} ${c.dpr.toFixed(2)}x`);
   const work = performance.now() - t0;
   if (perf) perf.frame(now, work);
-  if (mode === 'play' && quality.watch(now - (loop.prev ?? now), work)) resize();
-  loop.prev = now;
+  if (mode === 'play' && quality.watch(now - prev, work)) resize();
 });
 
 // ---------- input ----------
@@ -166,29 +184,29 @@ function mouseAngle(e) {
 }
 document.addEventListener('pointerdown', (e) => {
   if (mode !== 'play' || bot || drag || e.target !== c.cv || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  if (view.onNext(e.clientX, e.clientY)) { drag = { id: e.pointerId, swap: true }; return; }
-  const mouse = e.pointerType === 'mouse';
-  drag = { id: e.pointerId, x0: e.clientX, a0: game.angle, t0: performance.now(), moved: 0, mouse };
-  if (mouse) game.aim(mouseAngle(e));
+  const mouse = e.pointerType === 'mouse', swap = view.onNext(e.clientX, e.clientY);
+  drag = { id: e.pointerId, x0: e.clientX, a0: game.angle, t0: performance.now(), moved: 0, mouse, swap };
+  if (mouse && !swap) game.aim(mouseAngle(e));
 });
 document.addEventListener('pointermove', (e) => {
   if (mode !== 'play' || bot) return;
   if (drag && drag.id === e.pointerId) {
-    if (drag.swap) return;
     const dx = e.clientX - drag.x0;
+    if (drag.swap && Math.abs(dx) < 14) return;
+    drag.swap = false;   // not a tap on the cup: the finger aims
     drag.moved = Math.max(drag.moved, Math.abs(dx));
     if (drag.mouse) game.aim(mouseAngle(e));
     else game.aim(drag.a0 - dx * TURN);
   } else if (!drag && e.pointerType === 'mouse' && e.target === c.cv) game.aim(mouseAngle(e));
 });
+function shoot() { if (!game.fire()) queued = true; }   // (still loading: as soon as it can)
 function up(e) {
   if (!drag || drag.id !== e.pointerId) return;
   const d = drag;
   drag = null;
   if (mode !== 'play') return;
-  if (d.swap) { if (view.onNext(e.clientX, e.clientY)) game.swap(); return; }
-  if (game.state === 'aim') game.fire();
-  else if (game.state === 'fly') queued = true;
+  if (d.swap) { game.swap(); return; }
+  shoot();
 }
 document.addEventListener('pointerup', up);
 document.addEventListener('pointercancel', (e) => { if (drag && drag.id === e.pointerId) drag = null; });
@@ -196,7 +214,7 @@ const LEFT = new Set(['ArrowLeft', 'KeyA']), RIGHT = new Set(['ArrowRight', 'Key
 const held = new Set();
 function keySum() { keys = 0; for (const k of held) keys += LEFT.has(k) ? -1 : RIGHT.has(k) ? 1 : 0; keys = Math.sign(keys); }
 document.addEventListener('keyup', (e) => { held.delete(e.code); keySum(); });
-addEventListener('blur', () => { held.clear(); keySum(); drag = null; });
+addEventListener('blur', () => { held.clear(); keySum(); drag = null; if (!bot) pause(); });
 document.addEventListener('keydown', (e) => {
   if (anySheetOpen()) return;
   if (LEFT.has(e.code) || RIGHT.has(e.code)) { held.add(e.code); keySum(); return; }
@@ -205,7 +223,7 @@ document.addEventListener('keydown', (e) => {
   else if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ArrowDown' || e.code === 'KeyS') && mode === 'play') game.swap();
   else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp') {
     if (document.activeElement?.tagName === 'BUTTON') return;   // the button takes it
-    if (mode === 'play') { if (game.state === 'aim') game.fire(); else if (game.state === 'fly') queued = true; }
+    if (mode === 'play') shoot();
     else if (mode === 'home') startLevel(progress.at);
     else if (mode === 'pause') resume();
     else if (mode === 'won' && !$('won').hidden) next();
@@ -228,12 +246,13 @@ function showHome() {
 function startLevel(i) {
   levels.close();
   mode = 'play'; drag = null; queued = false;
-  game = new Game(i, newSeed());
+  game = new ToyGame(i, newSeed());
   progress.at = i; saveProgress();
   view.clear();
-  view.setScene('play');
-  hud();
+  view.setScene('play', game);
+  rolledAt = -9; flying.clear(); shownSpring = 1; paintedSpring = -1;
   show(null);
+  hud();
 }
 // a level passed: its stars are kept (the best), the next one opens
 function finish() {
@@ -254,11 +273,11 @@ function showFailed() { $('failedLevel').textContent = String(game.level + 1); s
 function next() { startLevel(game.level + 1 < LEVELS.length ? game.level + 1 : 0); }
 function pause() {
   if (mode !== 'play') return;
-  mode = 'pause'; drag = null; queued = false; show('pause');
+  mode = 'pause'; drag = null; queued = false; fresh = true; show('pause');
 }
 function resume() { mode = 'play'; show(null); }
 
-// ---------- the levels sheet: every field, its stars, locks ----------
+// ---------- the levels sheet: the map — every groove with its toy, the stars, locks ----------
 const levels = (() => {
   const s = sheet('levels', { label: t('a11y.levels'), cls: 'levels-sheet' });
   const grid = document.createElement('div');
@@ -289,7 +308,7 @@ const levels = (() => {
     open() {
       const cur = mode === 'home' ? progress.at : game ? game.level : progress.at;
       buttons.forEach((o, i) => {
-        if (!o.painted) { paintThumb(o.cv, parse(LEVELS[i].rows), 52, 44, Math.min(2, devicePixelRatio || 1)); o.painted = true; }
+        if (!o.painted) { paintThumb(o.cv, i, 96, Math.min(3, devicePixelRatio || 1)); o.painted = true; }
         const open = unlocked(i), n = starsOf(i);
         o.b.disabled = !open;
         o.b.classList.toggle('cur', i === cur);
@@ -303,7 +322,7 @@ const levels = (() => {
   };
 })();
 
-on('btnPlay', () => startLevel(unlocked(progress.at) ? progress.at : 0));
+on('btnPlay', () => startLevel(query.has('level') || unlocked(progress.at) ? progress.at : 0));
 on('btnLevels', () => levels.open());
 on('btnPause', pause);
 on('btnResume', resume);
@@ -317,7 +336,7 @@ on('btnRetry', () => startLevel(game.level));
 on('btnFailedHome', showHome);
 on('btnFailedLevels', () => levels.open());
 const langs = langSheet({ beforeReload: () => saveProgress() });
-const sets = settingsSheet(settings, { save: saveSettings, preview: () => sfx.pop(0, 0, 4.5) });
+const sets = settingsSheet(settings, { save: saveSettings, preview: () => sfx.pop(0, 0, W / 2) });
 on('btnLang', () => langs.open());
 $('btnHub').hidden = !IN_HUB;   // a button back to the hub when opened inside it
 $('btnHub').addEventListener('click', (e) => { e.preventDefault(); toHub(); });

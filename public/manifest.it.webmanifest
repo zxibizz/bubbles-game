@@ -1,14 +1,14 @@
 {
   "name": "Bolle",
   "short_name": "Bolle",
-  "description": "Spara e fai scoppiare bolle colorate: senza pubblicità, funziona offline",
+  "description": "Ferma il giocattolo a molla prima del forziere: unisci tre palline. Senza pubblicità, funziona offline",
   "lang": "it",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

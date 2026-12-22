@@ -1,14 +1,14 @@
 {
   "name": "バブル",
   "short_name": "バブル",
-  "description": "カラフルなバブルをうって割ろう：広告なし、オフラインで遊べます",
+  "description": "ぜんまいのおもちゃが宝箱につく前に、同じ色の玉を3つそろえて止めよう：広告なし、オフラインで遊べます",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",

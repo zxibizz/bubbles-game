@@ -1,7 +1,7 @@
-"""Draws the game's icons with the game's own bubbles (view.js): pwpy tools/icons.py [game-kit checkout]
+"""Draws the game's icons with the game's own toys (toys.js): pwpy tools/icons.py [game-kit checkout]
 
-A small honeycomb of bubbles with a shot coming up under it, on the game's paper sea, full bleed (the icons are
-maskable: the picture keeps inside the middle 80 %, which every launcher shape keeps). Writes public/icons/*.png.
+The duck's head with three balls on the groove, on the table, full bleed (the icons are maskable: the picture keeps
+inside the middle 80 %, which every launcher shape keeps). Writes public/icons/*.png.
 """
 import base64
 import pathlib
@@ -14,24 +14,17 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 GAME = pathlib.Path(__file__).resolve().parents[1]
 JS = '''async ([size, inner]) => {
-  const { paintBubble } = await import('./view.js'), { backdrop } = await import('./paper.js');
+  const T = await import('./toys.js');
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
-  const ctx = cv.getContext('2d');
-  backdrop(ctx, size, size, size / 256);
-  const u = (size * inner) / 2, X = (x) => size / 2 + x * u, Y = (y) => size / 2 + y * u;
-  const r = u * 0.3, dy = r * 2 * Math.sqrt(3) / 2;
-  // a honeycomb: three, then two, then one hanging — and a gap where the shot will land
-  const cells = [[-2, 0, 0], [0, 0, 1], [2, 0, 3], [-1, 1, 2], [1, 1, 4]];
-  for (const [cx, row, v] of cells) {
-    if (v === null) continue;
-    const x = X(cx * r / u), y = Y(-0.66) + row * dy;
-    ctx.save(); ctx.translate(x, y); paintBubble(ctx, r, v); ctx.restore();
-  }
-  // the shot: a green bubble rising into the gap, with a short trail
-  const sx = X(0), sy = Y(-0.66) + 2 * dy + r * 0.75;
-  for (let i = 3; i >= 1; i--) { ctx.globalAlpha = 0.28 / i; ctx.save(); ctx.translate(sx, sy + i * r * 0.5); paintBubble(ctx, r * (1 - i * 0.1), 2); ctx.restore(); }
-  ctx.globalAlpha = 1;
-  ctx.save(); ctx.translate(sx, sy); paintBubble(ctx, r, 2); ctx.restore();
+  const ctx = cv.getContext('2d'), u = (size * inner) / 2;
+  T.table(ctx, size, size, size / 256);
+  ctx.translate(size / 2, size / 2);
+  const at = (x, y, f) => { ctx.save(); ctx.translate(x * u, y * u); f(); ctx.restore(); };
+  // the groove comes in from the left, turns and brings the duck to the middle
+  const way = []; for (let i = 0; i <= 60; i++) { const t = -2.6 + i / 60 * 3.6; way.push([(0.1 + Math.cos(t) * 1.0) * u, (0.28 + Math.sin(t) * 0.86) * u]); }
+  T.groove(ctx, way, u * 0.3);
+  [[-2.5, 0], [-1.86, 3], [-1.22, 2]].forEach(([t, c]) => at(0.1 + Math.cos(t), 0.28 + Math.sin(t) * 0.86, () => T.ball(ctx, u * 0.3, c)));
+  at(0.12, 0.2, () => T.head(ctx, u * 0.52, 'duck', { t: 0.25 }));
   return cv.toDataURL('image/png');
 }'''
 

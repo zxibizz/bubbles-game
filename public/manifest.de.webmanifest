@@ -1,14 +1,14 @@
 {
   "name": "Blasen",
   "short_name": "Blasen",
-  "description": "Schieße und platze bunte Blasen: ohne Werbung, auch offline",
+  "description": "Halte das Aufziehtier auf dem Weg zur Truhe auf: drei gleiche Kugeln treffen. Ohne Werbung, auch offline",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#154768",
-  "theme_color": "#154768",
+  "background_color": "#eec084",
+  "theme_color": "#eec084",
   "icons": [
     {
       "src": "icons/icon-192.png",
