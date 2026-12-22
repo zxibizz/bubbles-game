@@ -123,8 +123,8 @@ function events(g) {
   g.events.length = 0;
   for (const s of g.shots) { const was = flying.get(s.id); if (was !== undefined && was * s.dx < 0) sfx.wall(s.x); flying.set(s.id, s.dx); }
   if (!g.shots.length) flying.clear();
-  // the spring hurries a short toy: its ticks run, softly
-  if (!g.over && g.time > 3 && time > tickAt) { const k = g.haste(); if (k > 3) { tickAt = time + Math.max(0.11, 0.8 / k); sfx.tick(); } }
+  // the toy runs well over its own speed: the spring's ticks run, softly; at its slow pace — silence
+  if (!g.over && g.time > 3 && time > tickAt) { const k = g.pace() / g.def.speed; if (k > 3) { tickAt = time + Math.max(0.11, 0.8 / k); sfx.tick(); } }
   // a clock by the chest, quicker as the toy comes nearer
   if (g.danger > 0 && !g.over && time > tockAt) { tockAt = time + 0.85 - 0.5 * g.danger; sfx.tock(g.danger); }
 }
@@ -169,6 +169,8 @@ loop((dt, now) => {
   }
   if (mode === 'pause') hud();   // (the screen turned in the pause: the gauge has a new width)
   fresh = false;
+  // the map's pictures, ahead of time on the home screen or behind the sheet opened earlier than that
+  if (mode !== 'play' && time > 0.2 && (mode === 'home' || anySheetOpen())) levels.paint();
   const hint = mode === 'play' && game.level === 0 && totalStars() === 0 && game.fired < 2 && !drag && !bot;
   if (mode === 'home') view.drawHome(c, time);
   else view.draw(c, game, { time, hint });
@@ -299,6 +301,7 @@ const levels = (() => {
     b.append(cv);
     b.insertAdjacentHTML('beforeend', `<span class="n num">${i + 1}</span><span class="st"></span><span class="lk" hidden><svg aria-hidden="true"><use href="#i-lock"/></svg></span>`);
     grid.append(b);
+    cv.width = 96; cv.height = 121;   // (its shape, until it is painted)
     return { b, cv, painted: false };
   });
   grid.addEventListener('click', (e) => {
@@ -312,7 +315,6 @@ const levels = (() => {
     open() {
       const cur = mode === 'home' ? progress.at : game ? game.level : progress.at;
       buttons.forEach((o, i) => {
-        if (!o.painted) { paintThumb(o.cv, i, 96, Math.min(3, devicePixelRatio || 1)); o.painted = true; }
         const open = unlocked(i), n = starsOf(i);
         o.b.disabled = !open;
         o.b.classList.toggle('cur', i === cur);
@@ -323,6 +325,13 @@ const levels = (() => {
       buttons[cur]?.b.scrollIntoView({ block: 'nearest' });
     },
     close: () => s.close(),
+    // one picture a call: all of them at once would hold the sheet back for a third of a second
+    paint() {
+      const i = buttons.findIndex((o) => !o.painted);
+      if (i < 0) return;
+      paintThumb(buttons[i].cv, i, 96, Math.min(3, devicePixelRatio || 1));
+      buttons[i].painted = true;
+    },
   };
 })();
 

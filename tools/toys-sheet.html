@@ -9,7 +9,7 @@ const size = (w, h) => { c.width = w * D; c.height = h * D; c.style.width = w + 
 const at = (x, y, f) => { ctx.save(); ctx.translate(x, y); f(); ctx.restore(); };
 const label = (s, x, y, px = 13) => { ctx.fillStyle = '#493549'; ctx.font = `900 ${px}px "DejaVu Sans", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y); };
 const B = 19.75;
-const NAMES = { lion: 'Львёнок', owl: 'Сова-часовщик', unicorn: 'Единорог', bunny: 'Кролик-фокусник', dragon: 'Дракончик', cat: 'Котёнок', robot: 'Робот', bear: 'Мишка-циркач' };
+const NAMES = { lion: 'Lion cub', owl: 'Clockmaker owl', unicorn: 'Unicorn', bunny: 'Magician bunny', dragon: 'Little dragon', cat: 'Kitten', robot: 'Robot', bear: 'Circus bear' };
 
 // a straight piece of the groove with three balls and the head, as in the game
 function strip(toy, opt = {}) {
@@ -41,7 +41,7 @@ function pieces(toy, count, opt = {}) {
 function hud(toy) {
   const pill = (x, w) => T.card(ctx, x, 14, w, 42, 21);
   pill(14, 44); pill(70, 132); pill(212, 164);
-  label('Ⅱ', 36, 36, 20); label('Уровень 1', 136, 36, 17); at(236, 35, () => T.key(ctx, B));
+  label('Ⅱ', 36, 36, 20); label('Level 1', 136, 36, 17); at(236, 35, () => T.key(ctx, B));
   ctx.fillStyle = '#e4d6bf'; ctx.beginPath(); ctx.roundRect(252, 28, 110, 14, 7); ctx.fill();
   ctx.fillStyle = '#52b592'; ctx.beginPath(); ctx.roundRect(252, 28, 79, 14, 7); ctx.fill();
 }

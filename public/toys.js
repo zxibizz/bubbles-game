@@ -70,8 +70,8 @@ function grain(ctx) {
 }
 
 // ---- the sprites ----
-const sprites = new Map(), built = new Map(), asked = new Map();
-export const cache = { drops: 0, get size() { return sprites.size; }, clear() { sprites.clear(); built.clear(); asked.clear(); } };   // (drops — how often it overflowed: must stay 0)
+const sprites = new Map();
+export const cache = { drops: 0, get size() { return sprites.size; }, clear() { sprites.clear(); } };   // (drops — how often it overflowed: must stay 0)
 // a sprite: { c, x, y } — a canvas and where its corner lies from (0, 0), in device pixels. paint draws with (0, 0) as
 // the centre of its shape, `unit` device pixels to its unit, inside `box` ([x0, y0, x1, y1] in its units, or a half
 // side). It is painted twice as large and scaled down; edge: the sprite is instead the shape's cream rim, this many
@@ -114,27 +114,17 @@ function sprite(key, make) {
   }
   return s;
 }
-// k: the sprite's pixels in a unit of ctx. Neither turned nor stretched, it goes onto whole device pixels: copying is
-// several times cheaper than filtering it in between them, and half a device pixel is not seen
-function put(ctx, s, k) {
-  const m = ctx.getTransform();
-  if (m.b || m.c || Math.abs(m.a - k) > 1e-6 || Math.abs(m.d - k) > 1e-6) { ctx.drawImage(s.c, s.x / k, s.y / k, s.c.width / k, s.c.height / k); return; }
+// k: the sprite's pixels in a unit of ctx. What moves goes where it is, between the pixels too: rounded, the balls of a
+// slow chain would step each at its own moment and the chain would shimmer. still: for what stands, onto whole device
+// pixels — sharp, and several times cheaper
+function put(ctx, s, k, still = false) {
+  const m = still && ctx.getTransform();
+  if (!m || m.b || m.c || Math.abs(m.a - k) > 1e-6 || Math.abs(m.d - k) > 1e-6) { ctx.drawImage(s.c, s.x / k, s.y / k, s.c.width / k, s.c.height / k); return; }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(s.c, Math.round(m.e) + s.x, Math.round(m.f) + s.y);
   ctx.setTransform(m);
 }
 const half = (v) => Math.max(1, Math.round(v * 2) / 2);
-// the size to paint a toy's sprites at. While it changes from frame to frame (the last jump) a near one is stretched
-function steady(toy, want) {
-  let have = built.get(toy);
-  if (!have) built.set(toy, have = new Set());
-  const same = asked.get(toy) === want;
-  asked.set(toy, want);
-  if (have.has(want)) return want;
-  if (!same) for (const q of have) if (want / q > 0.85 && want / q < 1.2) return q;
-  have.add(want);
-  return want;
-}
 
 // ---- the balls ----
 // a colour's sign: known by its shape alone
@@ -173,9 +163,9 @@ function paintBall(g, name, bonus) {
 // one ball. color: 0..4, a name or 'rainbow'; bonus: 'slow' | 'back' | 'bomb' | 'rainbow'. The sign always stands
 // upright: the balls never turn. zoom: how much ctx is scaled for a moment (a ball swelling): the sprite of the plain
 // size is stretched, not painted anew for every size
-export function ball(ctx, r, color, { bonus = null, zoom = 1 } = {}) {
+export function ball(ctx, r, color, { bonus = null, zoom = 1, still = false } = {}) {
   const k = scaleOf(ctx) / zoom, q = Math.max(2, half(r * k)), name = typeof color === 'number' ? COLORS[color] || 'rainbow' : color;
-  put(ctx, sprite(`ball:${name}:${bonus}:${q}`, () => bake(B * 1.6, q / B, (g) => paintBall(g, name, bonus))), k);
+  put(ctx, sprite(`ball:${name}:${bonus}:${q}`, () => bake(B * 1.6, q / B, (g) => paintBall(g, name, bonus))), k, still);
 }
 
 // ---- the heads ----
@@ -347,22 +337,24 @@ function lid(T, [x, y, a, b, col, hi = 0, lo = 0], q, k) {
 
 // the head: the mockup's size (35 at a ball of 19.75, the lion a little less), in a thin cream rim over a soft shadow.
 // It never turns along the way. side: 1 or -1, where the key sticks out; wind: how far the key has turned about its
-// shaft, radians; blink 0..1; mood: 'surprised' has wider eyes, all the others are calm; k 0..1: the robot's lights
-export function head(ctx, r, toy, { blink = 0, side = 1, wind = 0, k = 1, mood = 'calm' } = {}) {
-  const name = DRAW[toy] ? toy : 'lion', D = DRAW[name], sc = scaleOf(ctx), q = steady(name, half(r * sc));
-  const s = side < 0 ? -1 : 1, big = mood === 'surprised' ? 1.14 : 1, unit = q * 35 / B / 100 * (D.small || 1);
-  const z = sc * q / half(r * sc);   // what the sprites' pixels are divided by
-  const [a, up] = D.key, angle = s * a;
-  const keyPart = (part, edge) => sprite(`key:${part}:${a}:${up}:${s}:${unit}:${edge}`, () => bake(around(angle, up, KEY, KEYS[part].box, 38), unit, (g) => {
-    const T = paper(g); g.rotate(angle); g.translate(0, up); g.scale(KEY, KEY); KEYS[part].paint(T.cut);
+// shaft, radians; blink 0..1; mood: 'surprised' has wider eyes, all the others are calm; k 0..1: the robot's lights; zoom as
+// with a ball: a head growing or shrinking stretches the sprites of its plain size; still: it stands
+export function head(ctx, r, toy, { blink = 0, side = 1, wind = 0, k = 1, mood = 'calm', zoom = 1, still = false } = {}) {
+  const name = DRAW[toy] ? toy : 'lion', D = DRAW[name], z = scaleOf(ctx) / zoom, q = half(r * z);
+  const big = mood === 'surprised' ? 1.14 : 1, unit = q * 35 / B / 100 * (D.small || 1);
+  const [a, up] = D.key;
+  const keyPart = (part, edge) => sprite(`key:${part}:${a}:${up}:${unit}:${edge}`, () => bake(around(a, up, KEY, KEYS[part].box, 38), unit, (g) => {
+    const T = paper(g); g.rotate(a); g.translate(0, up); g.scale(KEY, KEY); KEYS[part].paint(T.cut);
   }, { edge }));
   const whole = (calm) => sprite(`head:${name}:${calm}:${unit}`, () => bake(HEAD_BOX, unit, (g) => D.draw(paper(g), calm)));
   const rim = sprite(`rim:${name}:${unit}`, () => bake(HEAD_BOX, unit, (g) => D.draw(paper(g), 1), { edge: EDGE }));
   // the bow turns about the shaft: seen from the side it gets narrow and wide again
   const w = Math.max(0.16, Math.abs(Math.cos(wind)));
-  const bow = (sp) => { if (w > 0.999) return put(ctx, sp, z); ctx.save(); ctx.rotate(angle); ctx.scale(w, 1); ctx.rotate(-angle); put(ctx, sp, z); ctx.restore(); };
-  put(ctx, keyPart('stem', EDGE), z); bow(keyPart('bow', EDGE)); put(ctx, rim, z);
-  put(ctx, keyPart('stem', 0), z); bow(keyPart('bow', 0)); put(ctx, whole(big), z);
+  const bow = (sp) => { if (w > 0.999) return put(ctx, sp, z, still); ctx.save(); ctx.rotate(a); ctx.scale(w, 1); ctx.rotate(-a); put(ctx, sp, z); ctx.restore(); };
+  // the key is painted for the right side only: the light falls from above, so on the left it is its mirror image
+  const onSide = (f) => { if (side >= 0) return f(); ctx.save(); ctx.scale(-1, 1); f(); ctx.restore(); };
+  onSide(() => { put(ctx, keyPart('stem', EDGE), z, still); bow(keyPart('bow', EDGE)); }); put(ctx, rim, z, still);
+  onSide(() => { put(ctx, keyPart('stem', 0), z, still); bow(keyPart('bow', 0)); }); put(ctx, whole(big), z, still);
   if (name === 'robot') {
     const lit = Math.round(clamp(k) * 5), u = unit / z;
     ctx.fillStyle = HONEY;
@@ -370,7 +362,7 @@ export function head(ctx, r, toy, { blink = 0, side = 1, wind = 0, k = 1, mood =
   }
   if (blink > 0.15) {
     const n = blink < 0.5 ? 0 : blink < 0.85 ? 1 : 2;
-    put(ctx, sprite(`lid:${name}:${big}:${n}:${unit}`, () => bake([-75, -45, 75, 45], unit, (g) => { const T = paper(g); for (const L of D.lids) lid(T, L, LIDS[n], big); })), z);
+    put(ctx, sprite(`lid:${name}:${big}:${n}:${unit}`, () => bake([-75, -45, 75, 45], unit, (g) => { const T = paper(g); for (const L of D.lids) lid(T, L, LIDS[n], big); })), z, still);
   }
 }
 
@@ -391,14 +383,14 @@ export function key(ctx, r) {
   const sc = scaleOf(ctx), q = half(r * sc);
   put(ctx, sprite(`icon:${q}`, () => bake(120, q / 100, (g) => {
     const T = paper(g); g.translate(0, 20); g.rotate(0.48); g.scale(1.05, 1.05); KEYS.stem.paint(T.cut); KEYS.bow.paint(T.cut);
-  })), sc);
+  })), sc, true);
 }
 
 // ---- the cannon ----
 // angle: the way it shoots (-PI / 2 = up); recoil 0..1; color: the ball in the middle, next: the one waiting in the cup
 // to the right, at (3.44 r, 0.4 r)
 export function cannon(ctx, r, { angle = -Math.PI / 2, color = null, next = null, recoil = 0 } = {}) {
-  const sc = scaleOf(ctx), q = half(r * sc), part = (name, box, paint) => put(ctx, sprite(`cannon:${name}:${q}`, () => bake(box, q / B, paint)), sc);
+  const sc = scaleOf(ctx), q = half(r * sc), part = (name, box, paint) => put(ctx, sprite(`cannon:${name}:${q}`, () => bake(box, q / B, paint)), sc, true);
   part('base', [-52, -55, 112, 60], (g) => {
     flat(g, R(0, -14, 94, 52, 26), '#af5a39', 3); flat(g, R(0, -18, 94, 52, 26), '#e38b49', 1);
     flat(g, E(0, 0, 42), '#844431', 6); flat(g, E(0, -3, 41), '#d87140'); flat(g, E(68, 8, 22), '#914135');
@@ -407,8 +399,8 @@ export function cannon(ctx, r, { angle = -Math.PI / 2, color = null, next = null
   part('barrel', [-36, -62, 36, 12], (g) => { flat(g, R(-23, -51, 46, 54, 7), '#315571', 3); flat(g, R(-28, -55, 56, 12, 5), '#5688a0', 2); });
   ctx.restore();
   part('ring', [-40, -40, 40, 42], (g) => { flat(g, E(0, 0, 33), '#ffbf46', 3); flat(g, E(0, 0, 25), '#68444a', 1); });
-  if (color !== null) { ctx.save(); ctx.translate(-Math.cos(angle) * recoil * r * 0.3, -Math.sin(angle) * recoil * r * 0.3); ball(ctx, r, color); ctx.restore(); }
-  if (next !== null) { ctx.save(); ctx.translate(68 / B * r, 8 / B * r); ball(ctx, r * 0.85, next); ctx.restore(); }
+  if (color !== null) { ctx.save(); ctx.translate(-Math.cos(angle) * recoil * r * 0.3, -Math.sin(angle) * recoil * r * 0.3); ball(ctx, r, color, { still: true }); ctx.restore(); }
+  if (next !== null) { ctx.save(); ctx.translate(68 / B * r, 8 / B * r); ball(ctx, r * 0.85, next, { still: true }); ctx.restore(); }
 }
 
 // ---- the chest at the end of the groove ----
@@ -437,7 +429,7 @@ function paintChest(g, o) {
 export function chest(ctx, r, { open = 0, shake = 0 } = {}) {
   const sc = scaleOf(ctx), q = half(r * sc), n = Math.round(clamp(open) * 16);
   ctx.save(); ctx.translate(shake * r * 0.12, 0); ctx.rotate(shake * 0.05);
-  put(ctx, sprite(`chest:${n}:${q}`, () => bake([-40, -52, 40, 36], q / B, (g) => paintChest(g, n / 16))), sc);
+  put(ctx, sprite(`chest:${n}:${q}`, () => bake([-40, -52, 40, 36], q / B, (g) => paintChest(g, n / 16))), sc, true);
   ctx.restore();
 }
 
@@ -448,7 +440,7 @@ export function boxKey(ctx, r) {
   const sc = scaleOf(ctx), q = half(r * sc);
   put(ctx, sprite(`boxkey:${q}`, () => bake(75, q / 70, (g) => {
     const T = paper(g); g.translate(0, 13); KEYS.stem.paint(T.cut); KEYS.bow.paint(T.cut);
-  })), sc);
+  })), sc, true);
 }
 export function box(ctx, r, { angle = 0, key: label = true } = {}) {
   const sc = scaleOf(ctx), q = half(r * sc);
@@ -467,7 +459,7 @@ export function box(ctx, r, { angle = 0, key: label = true } = {}) {
     for (const s of [-1, 1]) flat(g, R(-W + u * 0.18, s < 0 ? -W + u * 0.18 : u * 0.06, W * 2 - u * 0.36, W - u * 0.24, u * 0.2), '#e8b27466', 1);
     flat(g, R(-u * 0.34, -W, u * 0.68, W * 2), '#ffe2b3', 1);
     flat(g, E(0, 0, u * 1.16), CREAM, 4);
-  })), sc);
+  })), sc, true);
   if (label) { ctx.save(); ctx.rotate(-0.6); boxKey(ctx, r); ctx.restore(); }
 }
 

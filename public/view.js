@@ -51,8 +51,8 @@ export function paintThumb(cv, level, w, dpr) {
   const at = (p, f) => { g.save(); g.translate(p.x * u, p.y * u); f(); g.restore(); };
   at(chestAt(track), () => T.chest(g, r * 1.25));
   const s0 = track.length * 0.6;
-  for (let i = 9; i >= 1; i--) at(track.at(s0 - i - 0.6), () => T.ball(g, r, Math.floor(i * 1.7 + i / 3) % def.colors));
-  at(track.at(s0), () => T.head(g, r * 1.3, def.toy, { side: track.at(s0 - 1).x < track.at(s0).x ? 1 : -1 }));
+  for (let i = 9; i >= 1; i--) at(track.at(s0 - i - 0.6), () => T.ball(g, r, Math.floor(i * 1.7 + i / 3) % def.colors, { still: true }));
+  at(track.at(s0), () => T.head(g, r * 1.3, def.toy, { side: track.at(s0 - 1).x < track.at(s0).x ? 1 : -1, still: true }));
 }
 
 // the spring gauge of the top row: the key and an even bar. k: how much is still wound, 0..1
@@ -87,7 +87,7 @@ export function nameCanvas(cv, text, size, family, u) {
 export function createView() {
   const L = { u: 40, fx: 0, fy: 0, w: 0, h: 0, card: { x: 0, y: 0, w: 0, h: 0 }, cannon: { x: 0, y: 0 }, nextAt: { x: 0, y: 0, r: 0 } };
   let dpr = 1, bgc = null, paper = null, dirty = true;
-  let scene = 'home', track = null, chest = { x: 0, y: 0 }, gate = { x: 0, y: 0, angle: 0, k: 1, s: 0 };
+  let scene = 'home', playing = null, track = null, chest = { x: 0, y: 0 }, gate = { x: 0, y: 0, angle: 0, k: 1, s: 0 };
   const sprites = new Map();
   const X = (x) => L.fx + x * L.u, Y = (y) => L.fy + y * L.u;
 
@@ -109,16 +109,17 @@ export function createView() {
     L.nextAt.x = L.cannon.x + L.u * 1.72; L.nextAt.y = L.cannon.y + L.u * 0.2; L.nextAt.r = Math.max(26, L.u * 0.7);
     sprites.clear(); T.cache.clear(); paper = null; dirty = true;
     if (track) places();
+    if (playing) prepare(playing);
   }
   function setScene(name, game) {
-    scene = name; dirty = true;
-    if (game) { track = game.track; places(); }
+    scene = name; dirty = true; playing = game || null;
+    if (game) { track = game.track; places(); prepare(game); }
   }
   function places() {
     chest = chestAt(track);
     // the box covers the groove's start; a start beyond the card: the box stands on the card's edge
-    const p = track.at(0), inner = p.x > 2 && p.y > 2;
-    gate = { x: Math.max(p.x, 0.2), y: Math.max(p.y, 0.45), angle: p.angle, k: inner ? 0.62 : 0.72 };
+    const p = track.at(0), inner = p.x > 2 && p.x < W - 2 && p.y > 2 && p.y < H - 2;
+    gate = { x: clamp(p.x, 0.2, W - 0.2), y: clamp(p.y, 0.45, H - 0.45), angle: p.angle, k: inner ? 0.62 : 0.72 };
     gate.s = Math.max(0, (gate.x - p.x) * Math.cos(p.angle) + (gate.y - p.y) * Math.sin(p.angle));   // what is before it is still in the box
   }
   function build() {
@@ -150,12 +151,32 @@ export function createView() {
     return s;
   }
   const put = (g, s) => g.drawImage(s, -s.width / 2 / dpr, -s.height / 2 / dpr, s.width / dpr, s.height / dpr);
-  function drawChest(g, x, y, r, open) {
-    const q = Math.round(clamp(open, 0, 1) * 24);
-    g.save(); g.translate(x, y);
-    put(g, sprite(`chest${q}:${r.toFixed(1)}`, r * 3.2, r * 3.6, (b) => T.chest(b, r, { open: q / 24 })));
-    g.restore();
+  function drawChest(g, x, y, r, open) { g.save(); g.translate(x, y); T.chest(g, r, { open }); g.restore(); }
+  const boxSprite = () => { const q = L.u / 2 * gate.k; return sprite(`box${q.toFixed(2)}:${gate.angle.toFixed(3)}`, q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle })); };
+  const glowSprite = () => { const u = L.u; return sprite('glow', u * 2.4, u * 2.4, (b) => { const f = b.createRadialGradient(0, 0, u * 0.6, 0, 0, u * 2.4); f.addColorStop(0, 'rgba(255,140,30,.75)'); f.addColorStop(1, 'rgba(255,140,30,0)'); b.fillStyle = f; b.fillRect(-u * 2.4, -u * 2.4, u * 4.8, u * 4.8); }); };
+  const dotSprite = (color) => { const u = L.u, main = mainOf(color); return sprite(`dot${color}`, u * 0.16, u * 0.16, (b) => { b.fillStyle = 'rgba(67,30,33,.25)'; b.beginPath(); b.arc(0, u * 0.03, u * 0.09, 0, TAU); b.fill(); b.fillStyle = main; b.beginPath(); b.arc(0, 0, u * 0.09, 0, TAU); b.fill(); }); };
+  // Everything a level will need is painted ahead, so that no frame of it waits for a sprite: what the first frames show —
+  // at once, the rest — one a frame in the first half second (long before the lid moves or a bonus comes out of the box).
+  // The sizes are those of the frame
+  let later = [];
+  function prepare(game) {
+    const def = game.def, r = L.u / 2, g = T.canvas(8, 8).getContext('2d'), bonuses = def.bonuses || T.BONUSES;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const colors = Array.from({ length: def.colors }, (_, i) => i);
+    for (const c of colors) { T.ball(g, r, nameOf(c)); T.ball(g, r * 0.85, nameOf(c)); }
+    T.head(g, r, game.toy); T.head(g, r, game.toy, { mood: 'surprised' });
+    T.cannon(g, r); T.chest(g, r); T.tail(g, r, game.toy); boxSprite();
+    later = [];
+    for (const blink of [0.3, 0.7, 1]) later.push(() => T.head(g, r, game.toy, { blink }));
+    later.push(() => glowSprite(), () => T.ball(g, r, 'rainbow'), () => T.ball(g, r * 0.85, 'rainbow'));
+    for (const c of [...colors, RAINBOW]) later.push(() => dotSprite(c));
+    for (let i = 1; i <= 13; i++) later.push(() => T.chest(g, r, { open: i / 16 }));   // as wide as it gets
+    for (const bonus of bonuses) for (const c of colors) later.push(() => T.ball(g, r, nameOf(c), { bonus }));
+    // the badges by the cannon, of colours the level may not have
+    if (bonuses.includes('slow')) later.push(() => T.ball(g, r, nameOf(3), { bonus: 'slow' }));
+    if (bonuses.includes('back')) later.push(() => T.ball(g, r, nameOf(0), { bonus: 'back' }));
   }
+
   const drawBall = (g, x, y, color, opt, k = 1) => { g.save(); g.translate(x, y); if (k !== 1) g.scale(k, k); T.ball(g, L.u / 2, nameOf(color), k === 1 ? opt : { ...opt, zoom: k }); g.restore(); };
 
   // ---------- what flies: paper scraps of a popped ball and, after a win, confetti ----------
@@ -237,13 +258,13 @@ export function createView() {
   function draw(c, game, { time, hint = false }) {
     const dt = begin(c, time), g = c.ctx, u = L.u, r = u / 2, items = game.items;
     const headItem = items[0], over = game.over;
+    if (later.length) later.shift()();
     // near the chest its lid opens a little over a warm light that breathes slowly; the toy gone in, it closes
     const uneasy = !end && game.danger > 0;
     const want = end ? (!end.won && time - end.t < 1 ? 0.8 : 0) : uneasy ? 0.18 + game.danger * 0.22 : 0;
     lid += clamp(want - lid, -dt * 1.5, dt * (end ? 3 : 0.8));
     if (uneasy) {
-      const glow = sprite('glow', u * 2.4, u * 2.4, (b) => { const f = b.createRadialGradient(0, 0, u * 0.6, 0, 0, u * 2.4); f.addColorStop(0, 'rgba(255,140,30,.75)'); f.addColorStop(1, 'rgba(255,140,30,0)'); b.fillStyle = f; b.fillRect(-u * 2.4, -u * 2.4, u * 4.8, u * 4.8); });
-      g.save(); g.globalAlpha = Math.min(1, game.danger * 4) * (0.75 + 0.25 * Math.sin(time * TAU / 2.4)); g.translate(X(chest.x), Y(chest.y)); put(g, glow); g.restore();
+      g.save(); g.globalAlpha = Math.min(1, game.danger * 4) * (0.75 + 0.25 * Math.sin(time * TAU / 2.4)); g.translate(X(chest.x), Y(chest.y)); put(g, glowSprite()); g.restore();
     }
     drawChest(g, X(chest.x), Y(chest.y), r, lid);
 
@@ -264,10 +285,7 @@ export function createView() {
 
     const out = clamp((headItem.s - gate.s + 0.3) / 1.4, 0, 1);   // coming out from under the box the head grows
     if (!end && out < 1 && headItem.s > gate.s - 0.4) drawHead(g, game, time, dt, 0.5 + 0.5 * out);
-    const q = r * gate.k;
-    g.save(); g.translate(X(gate.x), Y(gate.y));
-    put(g, sprite(`box${q.toFixed(2)}:${gate.angle.toFixed(3)}`, q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle })));
-    g.restore();
+    g.save(); g.translate(X(gate.x), Y(gate.y)); put(g, boxSprite()); g.restore();
     if (!end && out >= 1) drawHead(g, game, time, dt, 1);
 
     if (!over) drawAim(g, game);
@@ -318,14 +336,14 @@ export function createView() {
     if (!game.over) wind = (wind + dt * (game.backT > 0 ? -1.5 : game.spring > 0 ? (0.5 + 1.8 * game.spring) * (game.slowT > 0 ? 0.4 : 1) : 0)) % TAU;
     const mood = time - startled < 0.6 ? 'surprised' : 'calm';
     g.save(); g.translate(X(p.x), Y(p.y)); if (size !== 1) g.scale(size, size);
-    T.head(g, L.u / 2, game.toy, { t: time, blink: mood === 'surprised' ? 0 : blink(time), side: side < 0 ? -1 : 1, wind: Math.acos(Math.cos(wind) * Math.abs(side)), k: game.spring, mood });   // changing sides the bow turns edge on
+    T.head(g, L.u / 2, game.toy, { zoom: size, blink: mood === 'surprised' ? 0 : blink(time), side: side < 0 ? -1 : 1, wind: Math.acos(Math.cos(wind) * Math.abs(side)), k: game.spring, mood });   // changing sides the bow turns edge on
     g.restore();
   }
 
   // won: the head hops away; failed: it dives calmly into the chest
   function drawEnd(g, game, time) {
     const u = L.u, r = u / 2, age = time - end.t;
-    const head = (x, y, size, lean, alpha) => { g.save(); g.globalAlpha = alpha; g.translate(X(x), Y(y)); g.rotate(lean); g.scale(size, size); T.head(g, r, game.toy, { t: time, side: end.side, wind, k: game.spring, mood: 'calm' }); g.restore(); };
+    const head = (x, y, size, lean, alpha) => { g.save(); g.globalAlpha = alpha; g.translate(X(x), Y(y)); g.rotate(lean); g.scale(size, size); T.head(g, r, game.toy, { zoom: size, side: end.side, wind, k: game.spring, mood: 'calm' }); g.restore(); };
     if (end.won) {
       const HOP = 0.55, n = Math.floor(age / HOP), k = (age % HOP) / HOP, air = 4 * k * (1 - k);
       const x = end.x + end.side * (age * 2.6 + age * age * 0.9), y = end.y - air * 1.4, floor = end.y + 0.8;
@@ -345,7 +363,7 @@ export function createView() {
   // the line of the aim in the colour of the ball and the ring where it touches the chain: it stands still
   function drawAim(g, game) {
     const u = L.u, { pts, len, hit } = game.path(), color = game.current, main = mainOf(color);
-    const dot = sprite(`dot${color}`, u * 0.16, u * 0.16, (b) => { b.fillStyle = 'rgba(67,30,33,.25)'; b.beginPath(); b.arc(0, u * 0.03, u * 0.09, 0, TAU); b.fill(); b.fillStyle = main; b.beginPath(); b.arc(0, 0, u * 0.09, 0, TAU); b.fill(); });
+    const dot = dotSprite(color);
     const gap = 0.4, far = hit ? len - 0.5 : Math.min(len, 20);   // a shot that flies away: only the beginning of its way
     let d = 1.75, from = 0;
     for (let i = 1; i < pts.length; i++) {
@@ -418,9 +436,9 @@ export function createView() {
     const g = c.ctx, { x, y, R } = home;
     if (!home.low) {
       for (const [sx, sy, q] of [[-2.4, -0.8, 0.14], [1.2, -1.2, 0.11], [1, 1.5, 0.18], [-2.2, 2.5, 0.09]]) sparkle(g, x + sx * R, y + sy * R, q * R);
-      for (const [bx, by, color] of BALLS) { g.save(); g.translate(x + bx * R, y + by * R); T.ball(g, R * 0.47, color); g.restore(); }
+      for (const [bx, by, color] of BALLS) { g.save(); g.translate(x + bx * R, y + by * R); T.ball(g, R * 0.47, color, { still: true }); g.restore(); }
     }
-    g.save(); g.translate(x, y); T.head(g, R / 1.77, home.toy, { t: time, blink: blink(time), side: -1, wind: time * 1.1, k: 1, mood: 'calm' }); g.restore();
+    g.save(); g.translate(x, y); T.head(g, R / 1.77, home.toy, { blink: blink(time), side: -1, wind: time * 1.1, still: true }); g.restore();
   }
 
   return {
