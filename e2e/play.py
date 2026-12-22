@@ -1,9 +1,9 @@
-"""The game in Chromium: pwpy e2e/play.py [game-kit checkout]
+"""The game in Chromium: pwpy e2e/play.py [game-kit checkout] [scene ...]
 
 The scenes run at the same time, a page each:
 - touch: a finger turns the cannon by its sideways movement and shoots when let go; a tap on the next ball's cup swaps;
-  the recordings decode; the pause and a lost focus stop the toy; the map shows six levels, five of them locked;
-- bot: ?bot passes level 1: the card with the stars, the next level opens;
+  the recordings decode; the pause and a lost focus stop the toy; the map shows every level, all but the first locked;
+- bot: ?bot passes level 1 (the frames by hand, so quicker than life): the card with the stars, the next level opens;
 - failed: nobody shoots: the toy reaches the chest, the card, once more;
 - sizes: the field fits phones upright and on their side, a tablet and a desktop; on phones neither the box nor the head
   gets under the buttons of the top row on any level.
@@ -15,7 +15,8 @@ import asyncio
 import pathlib
 import sys
 
-KIT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / 'repos/game-kit')
+ARGS = sys.argv[1:]
+KIT = pathlib.Path(ARGS.pop(0) if ARGS and '/' in ARGS[0] else pathlib.Path.home() / 'repos/game-kit')
 sys.path.insert(0, str(KIT / 'e2e'))
 from common import Check, serve, shots  # noqa: E402
 from playwright.async_api import async_playwright  # noqa: E402
@@ -44,6 +45,7 @@ async def touch(c, b, base):
     await page.wait_for_timeout(1500)
     game = lambda what: page.evaluate(f'__bubbles.game.{what}')
     c.ok(await game('level') == 0 and await game('state') == 'aim', 'play: level 1')
+    c.ok(await page.text_content('#hudLevel') == 'Уровень 1', 'the pill of the level says its number')
     bad = await page.evaluate('''async () => { const ctx = new AudioContext(), bad = [];
       for (const id of ['pop1', 'pop2', 'pop3', 'pop4', 'pop5', 'plop', 'shoot', 'stick', 'wall', 'ceiling', 'rainbow', 'swap', 'boom'])
         try { const b = await ctx.decodeAudioData(await (await fetch(`sfx/${id}.wav`)).arrayBuffer()); if (b.duration < 0.01) bad.push(id); } catch (e) { bad.push(id); }
@@ -84,16 +86,26 @@ async def touch(c, b, base):
     await page.click('#btnPause')
     c.ok(await page.is_visible('#pause'), 'the pause button')
     await page.click('#btnHome')
+    c.ok(await page.text_content('#homeLevel') == 'Уровень 1', 'home: the level to play, a tap opens the map')
     await page.click('#btnLevels')
     await page.wait_for_timeout(400)
     await page.screenshot(path=str(OUT / 'levels.png'))
-    c.ok([await page.locator(q).count() for q in ('.levels button', '.levels button[disabled]')] == [6, 5], 'the map: six levels, only the first is open')
+    n = await page.evaluate(LEVELS)
+    c.ok([await page.locator(q).count() for q in ('.levels button', '.levels button[disabled]')] == [n, n - 1], f'the map: {n} levels, only the first is open')
+    c.ok(await page.evaluate("import('./toys.js').then((T) => T.cache.drops)") == 0, 'the sprites do not overflow')
 
 
 async def bot(c, b, base):
-    _, page = await open_page(b, base, 'bot&seed=3')
-    await page.click('#btnPlay')
-    await page.wait_for_selector('#won:not([hidden]), #failed:not([hidden])', timeout=110000)
+    page = await (await b.new_context(viewport={'width': 390, 'height': 844})).new_page()
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    await page.add_init_script(CLOCK)
+    await page.goto(f'{base}/?lang=ru&bot&seed=3')
+    await page.wait_for_function('window.__bubbles')
+    await page.evaluate('__bubbles.startLevel(0)')
+    for _ in range(60):   # up to 5 minutes of the game, 5 seconds at a time
+        await page.evaluate('__tick(300)')
+        if await page.locator('#won:not([hidden]), #failed:not([hidden])').count():
+            break
     await page.wait_for_timeout(900)
     await page.screenshot(path=str(OUT / 'won.png'))
     c.ok(await page.evaluate('__bubbles.mode') == 'won', f"the bot passes level 1 ({await page.evaluate('__bubbles.game.time'):.0f} s)")
@@ -131,12 +143,12 @@ async def sizes(c, b, base):
 
 async def top_row(c, b, base, w, h):
     ctx, page = await open_page(b, base, '', w, h)
-    low = await page.evaluate('''() => { const B = __bubbles, out = [];
-      for (let i = 0; i < 6; i++) {
+    low = await page.evaluate('''async () => { const B = __bubbles, out = [], n = (await import('./chain.js')).LEVELS.length;
+      for (let i = 0; i < n; i++) {
         B.startLevel(i);
         const bar = Math.max(...['btnPause', 'hudSpring'].map((id) => document.getElementById(id).getBoundingClientRect().bottom)), L = B.L, t = B.game.track, g = B.view.gate;
-        let y = g.y - 1.03 * g.k;   // the box; the head with its tuft or horns is a unit high above its middle
-        for (let s = 1; s <= t.length; s += 0.1) y = Math.min(y, t.at(s).y - 1);
+        let y = g.y - 1.03 * g.k;   // the box; the head with its key, ears or horns reaches 1.3 above its middle
+        for (let s = 1; s <= t.length; s += 0.1) y = Math.min(y, t.at(s).y - 1.3);
         out.push(Math.round(L.fy + y * L.u - bar));
       }
       return out; }''')
@@ -144,6 +156,7 @@ async def top_row(c, b, base, w, h):
     await ctx.close()
 
 
+LEVELS = "import('./chain.js').then((m) => m.LEVELS.length)"
 # the frames by hand: the same number of them gives the same picture
 CLOCK = '''{ let q = [], t = 0; window.requestAnimationFrame = (f) => q.push(f); performance.now = () => t;
   window.__tick = (n) => { while (n--) { t += 1000 / 60; const l = q; q = []; l.forEach((f) => f(t)); } }; }'''
@@ -191,7 +204,10 @@ async def main():
     with serve(GAME) as base:
         async with async_playwright() as p:
             b = await p.chromium.launch()
-            await asyncio.gather(*(scene(c, b, base) for scene in SCENES.values()), top_row(c, b, base, 390, 844), top_row(c, b, base, 360, 640))
+            runs = [scene(c, b, base) for name, scene in SCENES.items() if not ARGS or name in ARGS]
+            if not ARGS or 'top_row' in ARGS:
+                runs += [top_row(c, b, base, 390, 844), top_row(c, b, base, 360, 640)]
+            await asyncio.gather(*runs)
             c.ok(not errors, 'no errors on the page: ' + '; '.join(errors[:3]))
             await b.close()
     c.done()

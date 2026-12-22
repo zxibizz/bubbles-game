@@ -79,14 +79,14 @@ function layHome() {
   const h = document.querySelector('#home h1'), st = getComputedStyle(h);
   nameCanvas(h.firstChild, t('app.name'), parseFloat(st.fontSize), st.fontFamily, c.dpr);
   const o = c.cv.getBoundingClientRect().top;
-  view.layoutHome(h.getBoundingClientRect().bottom - o, $('btnPlay').getBoundingClientRect().top - o);
+  view.layoutHome(h.getBoundingClientRect().bottom - o, $('btnPlay').getBoundingClientRect().top - o, LEVELS[progress.at].toy);
 }
 initShell({ resize });
 const perf = perfStrip();
 
 // the top row: the level and the spring, painted again only while it unwinds
 function hud(dt = 0) {
-  const lv = String(game.level + 1);
+  const lv = `${t('a11y.level')} ${game.level + 1}`;
   if ($('hudLevel').textContent !== lv) $('hudLevel').textContent = lv;
   shownSpring += (game.spring - shownSpring) * Math.min(1, dt * 7);
   if (Math.abs(shownSpring - game.spring) < 0.002) shownSpring = game.spring;
@@ -241,6 +241,7 @@ function showHome() {
   mode = 'home'; drag = null;
   show('home');
   $('starsN').textContent = String(totalStars());
+  $('homeLevel').textContent = `${t('a11y.level')} ${progress.at + 1}`;
   view.clear();
   view.setScene('home');
   layHome();
