@@ -81,6 +81,7 @@ const ASSETS = [
   'sfx/swap.wav',
   'sfx/wall.wav',
   'sounds.js',
+  'toys.js',
   'tracks.js',
   'version.js',
   'view.js',
