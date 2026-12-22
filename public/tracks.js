@@ -112,7 +112,7 @@ export const LEVELS = [
   { toy: 'lion', colors: 3, speed: 0.2, intro: 0.47, wind: 56, fill: 0.5, rush: 10, bonuses: [], points: serpentine([1.6, 3.9, 6.2, 8.5], -1, 3.2) },
   { toy: 'owl', colors: 3, speed: 0.32, intro: 0.55, wind: 78, fill: 0.5, rush: 10, bonuses: ['slow'], points: serpentine([1.4, 3.5, 5.6, 7.7, 9.8], -1, 3.6) },
   { toy: 'dragon', colors: 4, speed: 0.3, intro: 0.55, wind: 55, fill: 0.55, rush: 10, bonuses: ['slow', 'back'], points: spiral(4.5, 5.9, 0.9, 3.95, 1.71, 1.45) },
-  { toy: 'cat', colors: 4, speed: 0.27, intro: 0.55, wind: 75, fill: 0.55, rush: 10, bonuses: ['bomb'], points: columns([1.2, 3.4, 5.6, 7.8], 1.1, 10.7, 6.2) },
+  { toy: 'cat', colors: 4, speed: 0.29, intro: 0.55, wind: 80, fill: 0.55, rush: 10, bonuses: ['bomb'], points: columns([1.2, 3.4, 5.6, 7.8], 1.1, 10.7, 6.2) },
   { toy: 'robot', colors: 5, speed: 0.22, intro: 0.55, wind: 54, fill: 0.56, rush: 10, bonuses: ['slow', 'bomb'], points: spiral(4.5, 5.6, 0.7, 3.95, 1.78, 1.4) },
   { toy: 'bear', colors: 5, speed: 0.32, intro: 0.41, wind: 64, fill: 0.58, rush: 10, bonuses: ALL, points: serpentine([1.4, 3.7, 6, 8.3, 10.6], -1, 4.5, 0.25) },
   { toy: 'unicorn', colors: 5, speed: 0.25, intro: 0.55, wind: 94, fill: 0.6, rush: 10, bonuses: ALL, points: swaying(mirrored(columns([1.4, 4.5, 7.6], 1.1, 11, 10.4)), 0.55, 1.1) },
