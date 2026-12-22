@@ -4,6 +4,8 @@ const VERSION = '0.2.0';
 const ASSETS = [
   './',
   'bot.js',
+  'chain-bot.js',
+  'chain.js',
   'client.js',
   'core.js',
   'hex.js',
@@ -79,6 +81,7 @@ const ASSETS = [
   'sfx/swap.wav',
   'sfx/wall.wav',
   'sounds.js',
+  'tracks.js',
   'version.js',
   'view.js',
 ];
