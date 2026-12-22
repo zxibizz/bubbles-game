@@ -7,6 +7,7 @@ The scenes run at the same time, a page each:
 - failed: nobody shoots: the toy reaches the chest, the card, once more;
 - sizes: the field fits phones upright and on their side, a tablet and a desktop; on phones neither the box nor the head
   gets under the buttons of the top row on any level.
+- old_save: a save with the six levels of before all passed goes on to the seventh, the stars are kept;
 - next_level: the box of a level is the same after another level as at once; turned: the screen turns in the pause.
 The shell itself (offline, update, iPhone window, languages) is checked by game-kit's e2e/shell.py.
 Screenshots: ~/tmp/e2e/bubbles/.
@@ -196,7 +197,23 @@ async def turned(c, b, base):
     await ctx.close()
 
 
-SCENES = {f.__name__: f for f in (touch, bot, failed, sizes, next_level, turned)}
+async def old_save(c, b, base):
+    for stars, at, level, total in (([3, 2, 1, 1, 2, 3], 5, 7, 12), ([3, 2], 1, 3, 5), ([3, 0, 1], 2, 3, 4)):   # (the last one: a gap before the level — it stays where it was)
+        ctx = await b.new_context(viewport={'width': 390, 'height': 844})
+        page = await ctx.new_page()
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        await page.add_init_script(f"localStorage.setItem('bubbles.toys', JSON.stringify({{ f: 1, v: {{ stars: {stars}, at: {at} }} }}))")
+        await page.goto(f'{base}/?lang=ru')
+        await page.wait_for_selector('#home:not([hidden])')
+        got = [await page.text_content('#homeLevel'), await page.text_content('#starsN')]
+        c.ok(got == [f'Уровень {level}', str(total)], f'a save {stars}, at level {at + 1}: the button goes to level {level}, {total} stars ({got})')
+        await ctx.close()
+
+
+SCENES = {f.__name__: f for f in (touch, bot, failed, sizes, next_level, turned, old_save)}
+unknown = [a for a in ARGS if a not in SCENES and a != 'top_row']
+if unknown:
+    sys.exit(f"no such scene: {', '.join(unknown)}; there are: {', '.join([*SCENES, 'top_row'])}")
 
 
 async def main():

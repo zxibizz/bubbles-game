@@ -36,6 +36,8 @@
   .hud .mid { display: flex; gap: 8px; }
   .spring { flex: 1; min-width: 0; max-width: 320px; height: 42px; border-radius: 21px; overflow: hidden; }
   .spring canvas { position: static; display: block; }
+  /* a narrow phone: the room goes to the gauge */
+  @media (max-width: 360px) { .hud { gap: 6px; padding-inline: calc(8px + var(--left)) calc(8px + var(--right)); } .hud .ib { width: 40px; height: 40px; } .hud .pill { padding: 0 10px; font-size: 16px; } .spring { height: 40px; } }
   .gold { color: #f79d14; }
   .stars { display: flex; gap: 6px; justify-content: center; font-size: 52px; color: rgba(29, 36, 51, .16); margin: 2px 0 4px; }
   .stars svg { transform-origin: 50% 60%; }

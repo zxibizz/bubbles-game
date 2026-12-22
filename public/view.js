@@ -58,12 +58,12 @@ export function paintThumb(cv, level, w, dpr) {
 // the spring gauge of the top row: the key and an even bar. k: how much is still wound, 0..1
 export function paintSpring(cv, w, h, dpr, k) {
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
-  const g = cv.getContext('2d'), m = h / 2, x0 = h * 1.05, x1 = w - h * 0.4, bh = h * 0.32;
+  const g = cv.getContext('2d'), m = h / 2, x0 = h * 0.95, x1 = w - h * 0.36, bh = h * 0.32;
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const bar = (len, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x0, m - bh / 2, len, bh, bh / 2); g.fill(); };
   bar(x1 - x0, '#e4d6bf');
   if (k > 0) bar(Math.max(bh, (x1 - x0) * k), '#52b592');
-  g.save(); g.translate(h * 0.58, m); T.key(g, h * 0.46); g.restore();
+  g.save(); g.translate(h * 0.53, m); T.key(g, h * 0.46); g.restore();
 }
 
 // the game's name: coloured paper letters on a cream backing

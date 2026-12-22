@@ -41,6 +41,8 @@ const KEY_TURN = 1.5;                     // radians a second with the arrows
 const bot = query.has('bot');
 const starsOf = (i) => progress.stars[i] || 0;
 const unlocked = (i) => i === 0 || starsOf(i - 1) > 0 || starsOf(i) > 0;
+// a save that had passed every level there was: levels added since — the play button goes on to the first of them
+{ const open = LEVELS.findIndex((_, i) => !starsOf(i)); if (open > progress.at) progress.at = open; }
 const totalStars = () => progress.stars.reduce((a, b) => a + (b || 0), 0);
 const newSeed = () => (query.has('seed') ? Number(query.get('seed')) : Math.floor(Math.random() * 4294967296)) >>> 0;
 if (query.has('level')) progress.at = Math.max(0, Math.min(LEVELS.length - 1, Number(query.get('level')) - 1));

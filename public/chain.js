@@ -40,7 +40,8 @@ const DANGER_SPEED = 0.55;
 const ROLL_DELAY = 0.22, ROLL_ACC = 18, ROLL_MAX = 8;    // the piece ahead of a gap rolling back
 const HEAD_ROLL = 5;          // a bare head rolling back to the body
 const KNOCK = 0.22, KNOCK_SPEED = 2;     // the knock of a clack: units back (more in a chain reaction), how fast
-const SLOW_TIME = 6, SLOW = 0.35, BACK_TIME = 2.2, BACK_SPEED = 1.15;
+export const SLOW = 0.35;
+const SLOW_TIME = 6, BACK_TIME = 2.2, BACK_SPEED = 1.15;
 const BOMB_R = 2.2;           // a bomb pops the balls this close
 const PAIR = 0.6;             // how often a single ball out of the box gets a twin
 const GAP_WIND = 2;           // a shot through a gap unwinds like this many balls
@@ -68,7 +69,7 @@ export class ToyGame {
   constructor(level, seed = 1, { def = LEVELS[level] } = {}) {
     this.level = level;
     this.def = def;
-    this.toy = def.toy || 'duck';
+    this.toy = def.toy || 'lion';
     this.track = def.track || makeTrack(def.points);
     this.rand = rng(seed);
     this.time = 0;
@@ -213,7 +214,6 @@ export class ToyGame {
     }
     let v = speed, k = this.haste();
     if (head.s > DANGER * L) v *= DANGER_SPEED;
-    if (this.slowT > 0) v *= SLOW;
     // a long way behind the rest: hurry
     for (let i = this.items.length - 1; i > 0; i--) {
       const a = this.items[i - 1], b = this.items[i];
@@ -221,7 +221,8 @@ export class ToyGame {
       if (a.kind !== 'head') k = Math.max(k, 1 + Math.min(8, Math.max(0, a.s - b.s - 4)) * 0.5);
       break;
     }
-    return Math.min(v * k, Math.max(CRUISE_MAX, v));
+    const q = Math.min(v * k, Math.max(CRUISE_MAX, v));
+    return this.slowT > 0 ? q * SLOW : q;   // on the end: neither the hurry nor its ceiling swallows the bonus
   }
   // the spring hurries a short toy: how many times quicker than its speed the last piece goes. fill — the share of the
   // groove the toy is to take up, rush — the most it hurries; at the fill and beyond, by the chest and with the spring

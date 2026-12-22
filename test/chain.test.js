@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ToyGame, LEVELS, CANNON, MIN_ANGLE, RAINBOW, W, rng, HEAD_W, BONUSES, BONUS_GAP, CRUISE_MAX, DT } from '../public/chain.js';
+import { ToyGame, LEVELS, CANNON, MIN_ANGLE, RAINBOW, W, rng, HEAD_W, BONUSES, BONUS_GAP, CRUISE_MAX, DT, SLOW } from '../public/chain.js';
 import { makeTrack } from '../public/tracks.js';
 import { botChoose } from '../public/chain-bot.js';
 
@@ -299,4 +299,18 @@ test('after the drive out the last piece is never quick, and its speed never jum
       tail = { it: last, s: last.s };
     };
   });
+});
+
+test('slow takes its share of the hurried pace too', () => {
+  const same = (g) => {
+    g.slowT = 0; const plain = g.want();
+    g.slowT = 3; const slowed = g.want();
+    assert.ok(Math.abs(slowed - SLOW * plain) < 1e-9, `${slowed} of ${plain}`);
+    return plain;
+  };
+  const g = new ToyGame(1, 1, { def: { ...LEVELS[1], start: '0101010', headAt: 9 } });
+  assert.ok(g.haste() > 3, 'a short toy is hurried');
+  assert.ok(same(g) > g.def.speed * 3);
+  g.items.splice(3, 2);   // the chain breaks: the last piece is far behind
+  assert.ok(same(g) > g.def.speed);
 });
