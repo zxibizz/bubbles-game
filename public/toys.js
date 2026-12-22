@@ -69,10 +69,11 @@ const SIGNS = {
   purple: () => { const p = new Path2D(); for (const t of [0, 1]) { const q = round(-0.56, -0.19, 1.12, 0.38, 0.12); p.addPath(q, new DOMMatrix().rotate(45 + t * 90)); } return p; },
 };
 const sprites = new Map();
+export const cache = { drops: 0, get size() { return sprites.size; }, clear() { sprites.clear(); } };   // (drops — how often it overflowed: must stay 0)
 function sprite(key, size, paint) {   // a square of `size` device pixels, painted once with (0, 0) in its middle
   let c = sprites.get(key);
   if (!c) {
-    if (sprites.size > 160) sprites.clear();
+    if (sprites.size > 160) { sprites.clear(); cache.drops++; }
     c = canvas(size, size);
     const x = c.getContext('2d');
     x.translate(c.width / 2, c.height / 2); paint(x);
@@ -142,8 +143,10 @@ function paintBadge(x, R, bonus, color) {
 }
 // one ball. color: 0..4, a name or 'rainbow'; roll: how far it has rolled, in radians (the way / r), towards `dir`;
 // bonus: 'slow' | 'back' | 'bomb' | 'rainbow'
-export function ball(ctx, r, color, { roll = 0, dir = 0, bonus = null } = {}) {
-  const k = scaleOf(ctx), R = Math.max(2, Math.round(r * k * 2) / 2), name = typeof color === 'number' ? COLORS[color] : color;
+// zoom: how much ctx is scaled for a moment (a ball swelling, a trail): the sprites of the plain size are stretched,
+// not painted anew for every size
+export function ball(ctx, r, color, { roll = 0, dir = 0, bonus = null, zoom = 1 } = {}) {
+  const k = scaleOf(ctx) / zoom, R = Math.max(2, Math.round(r * k * 2) / 2), name = typeof color === 'number' ? COLORS[color] : color;
   const S = Math.ceil(R * 1.5) * 2, put = (c) => ctx.drawImage(c, -c.width / 2 / k, -c.height / 2 / k, c.width / k, c.height / k);
   const base = bonus === 'rainbow' ? 'rainbow' : name, c = Math.cos(dir), d = Math.sin(dir), swing = Math.sin(roll);
   put(sprite(`body${base}${R}`, S, (x) => paintBody(x, R, base)));

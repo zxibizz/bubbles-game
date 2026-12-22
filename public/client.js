@@ -167,6 +167,7 @@ loop((dt, now) => {
     if (mode === 'won' && time - endAt > WON_CARD && $('won').hidden) showWon();
     if (mode === 'failed' && time - endAt > FAILED_CARD && $('failed').hidden) showFailed();
   }
+  if (mode === 'pause') hud();   // (the screen turned in the pause: the gauge has a new width)
   fresh = false;
   const hint = mode === 'play' && game.level === 0 && totalStars() === 0 && game.fired < 2 && !drag && !bot;
   if (mode === 'home') view.drawHome(c, time);

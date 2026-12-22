@@ -7,6 +7,7 @@ The scenes run at the same time, a page each:
 - failed: nobody shoots: the toy reaches the chest, the card, once more;
 - sizes: the field fits phones upright and on their side, a tablet and a desktop; on phones neither the box nor the head
   gets under the buttons of the top row on any level.
+- next_level: the box of a level is the same after another level as at once; turned: the screen turns in the pause.
 The shell itself (offline, update, iPhone window, languages) is checked by game-kit's e2e/shell.py.
 Screenshots: ~/tmp/e2e/bubbles/.
 """
@@ -143,12 +144,54 @@ async def top_row(c, b, base, w, h):
     await ctx.close()
 
 
+# the frames by hand: the same number of them gives the same picture
+CLOCK = '''{ let q = [], t = 0; window.requestAnimationFrame = (f) => q.push(f); performance.now = () => t;
+  window.__tick = (n) => { while (n--) { t += 1000 / 60; const l = q; q = []; l.forEach((f) => f(t)); } }; }'''
+BOX = '''() => { const B = __bubbles, L = B.L, g = B.view.gate, cv = document.getElementById('cv'), d = cv.width / innerWidth, h = 0.6 * L.u;
+  return [...cv.getContext('2d').getImageData((L.fx + g.x * L.u - h) * d, (L.fy + g.y * L.u - h) * d, 2 * h * d, 2 * h * d).data]; }'''
+
+
+async def next_level(c, b, base):
+    shots = []
+    for name, levels in (('direct', [2]), ('after', [1, 2])):
+        ctx = await b.new_context(viewport={'width': 390, 'height': 844})
+        page = await ctx.new_page()
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        await page.add_init_script(CLOCK)
+        await page.goto(f'{base}/?lang=ru&seed=5')
+        await page.wait_for_function('window.__bubbles')
+        for i in levels:
+            await page.evaluate('(i) => { __bubbles.startLevel(i); __tick(240); }', i)
+        shots.append(await page.evaluate(BOX))
+        await page.screenshot(path=str(OUT / f'box-{name}.png'))
+        await ctx.close()
+    diff = sum(abs(x - y) for x, y in zip(*shots)) / len(shots[0])
+    c.ok(len(shots[0]) == len(shots[1]) and diff < 1, f'the box of level 3 after level 2 is the same as at once (differs by {diff:.2f} of 255)')
+
+
+async def turned(c, b, base):
+    ctx, page = await open_page(b, base, 'seed=5')
+    await page.click('#btnPlay')
+    await page.wait_for_timeout(300)
+    await page.click('#btnPause')
+    wide = '(() => { const h = document.getElementById("hudSpring"); return [h.clientWidth, h.firstElementChild.clientWidth]; })()'
+    before = await page.evaluate(wide)
+    await page.set_viewport_size({'width': 844, 'height': 390})
+    await page.wait_for_timeout(900)
+    after = await page.evaluate(wide)
+    c.ok(after[0] == after[1] != before[1] and await page.is_visible('#pause'), f'turned in the pause: the spring gauge fits at once ({before} -> {after})')
+    await ctx.close()
+
+
+SCENES = {f.__name__: f for f in (touch, bot, failed, sizes, next_level, turned)}
+
+
 async def main():
     c = Check('bubbles: play')
     with serve(GAME) as base:
         async with async_playwright() as p:
             b = await p.chromium.launch()
-            await asyncio.gather(*(scene(c, b, base) for scene in (touch, bot, failed, sizes)), top_row(c, b, base, 390, 844), top_row(c, b, base, 360, 640))
+            await asyncio.gather(*(scene(c, b, base) for scene in SCENES.values()), top_row(c, b, base, 390, 844), top_row(c, b, base, 360, 640))
             c.ok(not errors, 'no errors on the page: ' + '; '.join(errors[:3]))
             await b.close()
     c.done()

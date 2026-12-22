@@ -123,7 +123,7 @@ export function createView() {
     L.fy = Math.round(top + Math.max(0, (availH - H * L.u) * 0.3));
     L.cannon.x = X(CANNON.x); L.cannon.y = Y(CANNON.y);
     L.nextAt.x = L.cannon.x + L.u * 1.175; L.nextAt.y = L.cannon.y + L.u * 0.65; L.nextAt.r = Math.max(26, L.u * 0.7);
-    sprites.clear(); wood = null; dirty = true;
+    sprites.clear(); T.cache.clear(); wood = null; dirty = true;
     if (track) places();
   }
   function setScene(name, game) {
@@ -170,7 +170,7 @@ export function createView() {
     put(g, sprite(`chest${q}:${r.toFixed(1)}`, r * 3.2, r * 3.6, (b) => T.chest(b, r, { open: q / 8 })));
     g.restore();
   }
-  const drawBall = (g, x, y, color, opt, k = 1) => { g.save(); g.translate(x, y); if (k !== 1) g.scale(k, k); T.ball(g, L.u / 2, nameOf(color), opt); g.restore(); };
+  const drawBall = (g, x, y, color, opt, k = 1) => { g.save(); g.translate(x, y); if (k !== 1) g.scale(k, k); T.ball(g, L.u / 2, nameOf(color), k === 1 ? opt : { ...opt, zoom: k }); g.restore(); };
 
   // ---------- what flies ----------
   // kind: 0 — a chip of enamel, 1 — a ring, 2 — a spark, 3 — confetti, 4 — a coin, 5 — a flash
@@ -258,7 +258,7 @@ export function createView() {
   function clear() {
     pops.length = ripples.length = floats.length = 0; seen.clear();
     for (const p of P) p.on = false;
-    recoil = swapAt = startled = -9; lid = 0; end = null; rolling = false; started = false;
+    recoil = swapAt = startled = -9; lid = winding = 0; end = null; rolling = false; started = false;
   }
 
   // ---------- the frame ----------
@@ -343,10 +343,10 @@ export function createView() {
     {
       const hop = game.rushTo > 0 && !over ? Math.sin(time * 34) * u * 0.02 : 0, q = r * gate.k;
       g.save(); g.translate(X(gate.x) + hop, Y(gate.y) - hop);
-      put(g, sprite('box', q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle, key: false })));
+      put(g, sprite(`box${q.toFixed(2)}:${gate.angle.toFixed(3)}`, q * 3.4, q * 3.4, (b) => T.box(b, q, { angle: gate.angle, key: false })));
       // its key turns as quick as the spring drives: a short toy is hurried, and that is seen here
       winding = (winding + dt * (over ? 0 : game.backT > 0 ? -5 : Math.min(13, 1 + game.haste() * 1.1) * (game.slowT > 0 ? 0.35 : 1) * (game.spring > 0 ? 1 : 0))) % TAU;
-      g.rotate(winding - 0.6); put(g, sprite('key', q, q, (b) => T.boxKey(b, q))); g.restore();
+      g.rotate(winding - 0.6); put(g, sprite(`key${q.toFixed(2)}`, q, q, (b) => T.boxKey(b, q))); g.restore();
     }
     if (!end && !inside) drawHead(g, game, headItem, time, dt);
 
