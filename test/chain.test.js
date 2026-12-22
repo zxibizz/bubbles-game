@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ToyGame, LEVELS, CANNON, MIN_ANGLE, RAINBOW, W, rng } from '../public/chain.js';
+import { ToyGame, LEVELS, CANNON, MIN_ANGLE, RAINBOW, W, rng, HEAD_W, BONUSES, BONUS_GAP, CRUISE_MAX, DT } from '../public/chain.js';
 import { makeTrack } from '../public/tracks.js';
+import { botChoose } from '../public/chain-bot.js';
 
 const LINE = [[0, 5], [4.5, 5], [9, 5], [13.5, 5]];
 const ROWS = [[0.5, 3], [2.5, 3], [4.5, 3], [6.5, 3], [7.8, 4], [6.5, 5], [4.5, 5], [2.5, 5], [0.5, 5]];
@@ -27,7 +28,7 @@ function shoot(g, ball, ahead, color) {
   assert.ok(g.fire());
 }
 // the head and the balls touch one another (the tail may still be on its way)
-const packed = (g) => g.items.filter((it) => it.kind !== 'tail').every((a, i, l) => !i || Math.abs(l[i - 1].s - a.s - 1) < 0.01);
+const packed = (g) => g.items.filter((it) => it.kind !== 'tail').every((a, i, l) => !i || Math.abs(l[i - 1].s - a.s - (l[i - 1].w + a.w) / 2) < 0.01);
 // run until something happens
 function until(g, type) {
   for (let i = 0; i < 600; i++) {
@@ -38,7 +39,9 @@ function until(g, type) {
 }
 
 test('the grooves stay in the field, away from the cannon, their loops apart', () => {
-  assert.equal(LEVELS.length, 6);
+  assert.equal(LEVELS.length, 8);
+  assert.deepEqual(LEVELS.map((lv) => lv.toy), ['lion', 'owl', 'dragon', 'cat', 'robot', 'bear', 'unicorn', 'bunny']);
+  assert.deepEqual(LEVELS.slice(6).map((lv) => lv.colors), [5, 5]);
   LEVELS.forEach((lv, n) => {
     const t = makeTrack(lv.points), pts = [];
     for (let s = 0; s <= t.length; s += 0.1) pts.push({ s, ...t.at(s) });
@@ -48,9 +51,11 @@ test('the grooves stay in the field, away from the cannon, their loops apart', (
       if (p.s > 3) assert.ok(p.x >= 0.5 && p.x <= W - 0.5 && p.y >= 0.5, `level ${n + 1}: out of the field at ${p.s.toFixed(1)}: ${p.x.toFixed(2)} ${p.y.toFixed(2)}`);
     }
     for (let i = 0; i < pts.length; i++) {
-      for (let j = i + 23; j < pts.length; j++) {
+      // parts that are not neighbours along the groove (further apart than a tight turn is long): the head is two balls
+      // wide. The spirals (levels 3 and 5) have less room.
+      for (let j = i + 34; j < pts.length; j++) {
         const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
-        assert.ok(d >= 1.35, `level ${n + 1}: ${pts[i].s.toFixed(1)} and ${pts[j].s.toFixed(1)} are ${d.toFixed(2)} apart`);
+        assert.ok(d >= (n === 2 || n === 4 ? 1.75 : 2.05), `level ${n + 1}: ${pts[i].s.toFixed(1)} and ${pts[j].s.toFixed(1)} are ${d.toFixed(2)} apart`);
       }
     }
   });
@@ -109,7 +114,6 @@ test('a bare head rolls back to the body', () => {
 test('a bomb takes what is near it', () => {
   const g = still('2311450');
   g.balls[2].bonus = 'bomb';
-  g.balls[2].bonusT = 9;
   shoot(g, g.balls[2], true, 1);
   const ev = run(g, 1);
   assert.equal(ev.find((e) => e.type === 'bonus')?.bonus, 'bomb');
@@ -121,7 +125,6 @@ test('slow, back and rainbow', () => {
   const act = (bonus) => {
     const g = still('23114', { speed: 0.5 });
     g.balls[2].bonus = bonus;
-    g.balls[2].bonusT = 9;
     shoot(g, g.balls[2], true, 1);
     run(g, 0.6);
     return g;
@@ -205,4 +208,95 @@ test('the same game at any frame rate', () => {
     assert.equal(play(Array(72).fill(1 / 144)), a);
     assert.equal(play([0.2, 0.013, 0.187, 0.1]), a);
   }
+});
+
+test('a wide head: the first ball keeps further from it, a shot touches it sooner', () => {
+  const g = still('01'), [head, a, b] = g.items;
+  assert.equal(head.w, HEAD_W);
+  assert.ok(Math.abs(head.s - a.s - 1.375) < 1e-9 && Math.abs(a.s - b.s - 1) < 1e-9);
+  // straight up, 1.1 beside the head: a ball would be missed, the head is touched
+  const h = still('', { points: [[0, 5], [4.5, 5], [9, 5]], headAt: 5.6 });
+  assert.equal(h.path(Math.PI / 2).hit?.id, h.items[0].id);
+  h.items[0].kind = 'ball';
+  assert.equal(h.path(Math.PI / 2).hit, null);
+});
+
+test('the bonuses of the levels', () => {
+  assert.deepEqual(LEVELS.map((lv) => lv.bonuses), [[], ['slow'], ['slow', 'back'], ['bomb'], ['slow', 'bomb'], BONUSES, BONUSES, BONUSES]);
+});
+
+// play every level with the bot and watch each step
+function watch(seeds, each) {
+  LEVELS.forEach((_, level) => {
+    for (let seed = 1; seed <= seeds; seed++) {
+      const g = new ToyGame(level, seed), rand = rng(seed * 13 + level), step = g.step.bind(g);
+      let now = 0;
+      const look = each(g, level);
+      g.step = () => { step(); look(); };
+      while (!g.over && now < 400) {
+        g.advance(0.1);
+        g.events.length = 0;
+        if ((now += 0.1) % 1.5 >= 0.1) continue;
+        const m = botChoose(g, rand, { error: 0.025 });
+        if (m.swap) g.swap();
+        g.aim(m.angle);
+        g.fire();
+      }
+    }
+  });
+}
+
+test('a bonus comes out of the box on its ball and stays until it pops; never two at once', () => {
+  const given = LEVELS.map(() => 0);
+  watch(4, (g, level) => {
+    const seen = new Map();   // ball id → its bonus
+    let popped = [];
+    const emit = g.emitAt.bind(g);
+    g.emitAt = (type, s, more) => { if (type === 'pop') popped.push(s); emit(type, s, more); };
+    let before = new Map(), out = 0, last = -Infinity;
+    return () => {
+      const now = new Map(g.items.map((it) => [it.id, it]));
+      for (const it of g.items) {
+        if (it.kind === 'ball' && !before.has(it.id) && !it.from) out++;
+        if (!it.bonus) continue;
+        assert.ok(LEVELS[level].bonuses.includes(it.bonus), `level ${level + 1}: ${it.bonus}`);
+        if (seen.has(it.id)) { assert.equal(it.bonus, seen.get(it.id)); continue; }
+        assert.ok(!before.has(it.id) && !it.from && it.s < 0.2, `level ${level + 1}: a bonus on a ball already out, at ${it.s}`);
+        assert.ok(out - last >= BONUS_GAP - 2, `level ${level + 1}: ${out - last} balls after the last one`);
+        last = out;
+        seen.set(it.id, it.bonus);
+        given[level]++;
+      }
+      assert.ok(g.items.filter((it) => it.bonus).length <= 1, 'two bonuses');
+      for (const [id, it] of before) if (it.bonus && !now.has(id)) assert.ok(popped.length, 'a bonus ball gone without a pop');
+      for (const id of seen.keys()) if (now.has(id)) assert.ok(now.get(id).bonus, 'a bonus gone off its ball');
+      popped = [];
+      before = now;
+    };
+  });
+  assert.equal(given[0], 0);
+  given.slice(1).forEach((n, i) => assert.ok(n > 0, `level ${i + 2}: no bonus at all`));
+});
+
+test('after the drive out the last piece is never quick, and its speed never jumps', () => {
+  watch(3, (g, level) => {
+    let out = false, v = g.v, tail = null;
+    return () => {
+      // (the start brakes softly all the way, too)
+      const rate = (g.v - v) / DT;
+      if (v !== g.def.speed || g.v !== g.def.speed) assert.ok(rate <= 16 + 1e-6 && rate >= -16 - 1e-6, `${rate}`);
+      v = g.v;
+      const last = g.items[g.items.length - 1];
+      if (!g.rushTo) {
+        if (out) {
+          assert.ok(Math.abs(g.pace()) <= CRUISE_MAX + 0.05, `level ${level + 1}: ${g.pace()}`);
+          assert.ok(Math.abs(rate) <= 5 + 1e-6, `level ${level + 1}: the speed jumps, ${rate}`);
+          // what is seen: the last ball forwards (a knock or a roll back takes it the other way)
+          if (tail?.it === last) assert.ok((last.s - tail.s) / DT <= 1.25, `level ${level + 1}: the tail at ${(last.s - tail.s) / DT}`);
+        }
+        out = true;
+      }
+      tail = { it: last, s: last.s };
+    };
+  });
 });

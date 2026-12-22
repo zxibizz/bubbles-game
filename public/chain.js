@@ -8,8 +8,11 @@
 // balls before the gap rolls back to the body by itself.
 //
 // The spring: popped balls unwind it (chain reactions more). While it is wound, new balls come out of the groove's
-// start, the quicker the shorter the toy is; when it runs down, the tail comes out last. No balls left after that — won; the head at the groove's end —
-// failed. Some balls carry a bonus for a while: slow, back, bomb, rainbow.
+// start, a little quicker while the toy is short; when it runs down, the tail comes out last. No balls left after that —
+// won; the head at the groove's end — failed. Now and then a ball comes out of the box with a bonus (slow, back, bomb,
+// rainbow) and carries it until it pops; there is never more than one on the toy.
+//
+// Calm on purpose: after the drive out the last piece changes its speed only gradually and is never quick.
 import { LEVELS, makeTrack, W, H, CANNON } from './tracks.js';
 
 export { LEVELS, W, H, CANNON };
@@ -18,20 +21,28 @@ export const MIN_ANGLE = 9 * Math.PI / 180;    // the aim, from the horizontal
 export const SPEED = 24;                       // the shot, units a second
 export const RELOAD = 0.25;                    // seconds between shots
 export const HIT = 0.85;                       // a shot touches a ball this close to its centre
+export const HEAD_W = 1.75;                    // the head's width in balls
+export const HEAD_HIT = 1.2;                   // a shot touches the head this close to its centre
+const HEAD_AT = (1 + HEAD_W) / 2;            // where the head stands just out of the box: room for one ball behind
+export const CRUISE_MAX = 1.2;                 // after the drive out the last piece is never quicker, units a second
 export const COLORS = 6, RAINBOW = 12;
 export const BONUSES = ['slow', 'back', 'bomb', 'rainbow'];
-export const BONUS_LIFE = 12;                  // seconds a bonus stays on its ball
+export const BONUS_GAP = 18;                   // balls out of the box from one bonus to the next, at least about
 
 const GROW = 0.14;            // seconds for the neighbours to make room for a new ball
-const RUSH = 9;               // the quick start, units a second
+const RUSH = 8;               // the quick start, units a second
+const RUSH_BRAKE = 5;         // how softly it ends: units a second, every second
+const RUSH_END = 1.1;         // the speed the quick start ends with
+const ACC = 1, BRAKE = 1.6;   // how fast the last piece may speed up and slow down after that
+const BACK_ACC = 5;           // the same into and out of the crawl back
 const DANGER = 0.8;           // the last fifth of the groove: slower
 const DANGER_SPEED = 0.55;
-const ROLL_DELAY = 0.22, ROLL_ACC = 26, ROLL_MAX = 11;   // the piece ahead of a gap rolling back
+const ROLL_DELAY = 0.22, ROLL_ACC = 18, ROLL_MAX = 8;    // the piece ahead of a gap rolling back
 const HEAD_ROLL = 5;          // a bare head rolling back to the body
-const KNOCK = 0.45, KNOCK_SPEED = 3.5;   // the knock of a clack: units back (more in a chain reaction), how fast
-const SLOW_TIME = 6, SLOW = 0.35, BACK_TIME = 2.2, BACK_SPEED = 1.3;
+const KNOCK = 0.22, KNOCK_SPEED = 2;     // the knock of a clack: units back (more in a chain reaction), how fast
+const SLOW_TIME = 6, SLOW = 0.35, BACK_TIME = 2.2, BACK_SPEED = 1.15;
 const BOMB_R = 2.2;           // a bomb pops the balls this close
-const BONUS_EVERY = 6;        // seconds between new bonuses
+const PAIR = 0.6;             // how often a single ball out of the box gets a twin
 const GAP_WIND = 2;           // a shot through a gap unwinds like this many balls
 const EPS = 2e-3;
 
@@ -74,17 +85,24 @@ export class ToyGame {
     this.reload = 0;
     this.slowT = 0;
     this.backT = 0;
-    this.bonusT = BONUS_EVERY;
     this.rushTo = (def.intro ?? 0.3) * this.track.length;
-    const head = this.item('head', def.headAt ?? 1);
+    const head = this.item('head', def.headAt ?? HEAD_AT);
+    head.w = HEAD_W;
     this.items = [head];              // the head, the balls from it back, the tail once it is out
-    for (const ch of def.start || '') this.items.push(this.item('ball', this.items[this.items.length - 1].s - 1, Number(ch)));
+    for (const ch of def.start || '') {
+      const prev = this.items[this.items.length - 1], it = this.item('ball', 0, Number(ch));
+      it.s = prev.s - need(prev, it);
+      this.items.push(it);
+    }
     if (def.start) this.rushTo = 0;
+    this.v = def.speed;               // how fast the last piece goes now
+    this.driven = head.s;             // how much of the groove the quick start has filled
     this.maxHead = head.s;
     this.queue = [this.newColor(), this.newColor()];
+    this.bonusIn = Math.round(BONUS_GAP / 2 + this.rand() * 4);   // balls until a bonus; the first one comes sooner
   }
 
-  item(kind, s, color = -1) { return { id: ++this.ids, kind, color, s, w: 1, bonus: null, bonusT: 0, gap: false, depth: 0, roll: null, knock: 0, anchor: null, side: 0, fresh: false }; }
+  item(kind, s, color = -1) { return { id: ++this.ids, kind, color, s, w: 1, bonus: null, gap: false, depth: 0, roll: null, knock: 0, anchor: null, side: 0, fresh: false }; }
   get balls() { return this.items.filter(isBall); }
   get head() {
     const [h, next] = this.items;
@@ -171,7 +189,6 @@ export class ToyGame {
     this.settle();
     this.fly();
     this.popGrown();
-    this.bonuses();
     this.look();
   }
 
@@ -184,13 +201,17 @@ export class ToyGame {
     }
   }
   // how fast the last piece goes
-  pace() {
-    const head = this.items[0], L = this.track.length;
+  pace() { return this.v; }
+  // how fast it is to go: the quick start brakes softly; after it — the level's speed, hurried a little by the spring
+  want() {
+    const head = this.items[0], L = this.track.length, speed = this.def.speed;
+    if (this.backT > 0) return -BACK_SPEED;   // (a crawl back popped during the quick start works too)
     if (this.rushTo) {
-      if (head.s < this.rushTo) return Math.max(this.def.speed, RUSH * Math.min(1, (this.rushTo - head.s) / 4 + 0.15));
+      const left = this.rushTo - this.driven;
+      if (left > 0) return Math.max(speed, Math.min(RUSH, Math.sqrt(RUSH_END ** 2 + 2 * RUSH_BRAKE * left)));
       this.rushTo = 0;
     }
-    let v = this.def.speed, k = this.haste();
+    let v = speed, k = this.haste();
     if (head.s > DANGER * L) v *= DANGER_SPEED;
     if (this.slowT > 0) v *= SLOW;
     // a long way behind the rest: hurry
@@ -200,7 +221,7 @@ export class ToyGame {
       if (a.kind !== 'head') k = Math.max(k, 1 + Math.min(8, Math.max(0, a.s - b.s - 4)) * 0.5);
       break;
     }
-    return v * k;
+    return Math.min(v * k, Math.max(CRUISE_MAX, v));
   }
   // the spring hurries a short toy: how many times quicker than its speed the last piece goes. fill — the share of the
   // groove the toy is to take up, rush — the most it hurries; at the fill and beyond, by the chest and with the spring
@@ -215,12 +236,20 @@ export class ToyGame {
   }
   drive() {
     const items = this.items, n = items.length, last = items[n - 1];
-    if (this.backT > 0) {
-      this.backT = Math.max(0, this.backT - DT);
+    const want = this.want();
+    this.backT = Math.max(0, this.backT - DT);
+    // the quick start follows its own soft braking; later the speed changes gradually
+    const back = want < 0 || this.v < 0;
+    const up = this.rushTo ? 16 : back ? BACK_ACC : ACC, down = this.rushTo ? 16 : back ? BACK_ACC : BRAKE;
+    this.v += Math.max(-down * DT, Math.min(up * DT, want - this.v));
+    if (this.v < 0) {
       // everything crawls back, but not into the hole it came from
-      const d = Math.min(BACK_SPEED * DT, Math.max(0, items[0].s - 0.15 * this.track.length));
+      const d = Math.min(-this.v * DT, Math.max(0, items[0].s - 0.15 * this.track.length));
       for (const it of items) it.s -= d;
-    } else if (n > 1) last.s += this.pace() * DT;
+    } else if (n > 1) {
+      last.s += this.v * DT;
+      if (this.rushTo) this.driven += this.v * DT;
+    }
     // the knock of a clack: the piece goes back, not into the one behind
     for (let i = 0; i < items.length; i++) {
       if (!items[i].knock) continue;
@@ -250,7 +279,7 @@ export class ToyGame {
       // a bare head (or a head with nothing behind it at all) goes back to the body
       if (a.kind === 'head') {
         if (gap) a.s = Math.max(b.s + need(a, b), a.s - HEAD_ROLL * DT);
-        else if (!b) a.s = Math.max(1, a.s - HEAD_ROLL * DT);
+        else if (!b) a.s = Math.max(HEAD_AT, a.s - HEAD_ROLL * DT);
         continue;
       }
       if (!gap || !isBall(a) || !isBall(b) || a.color !== b.color) { a.roll = null; continue; }
@@ -270,17 +299,31 @@ export class ToyGame {
   spawn() {
     const items = this.items, last = items[items.length - 1];
     if (last.kind === 'tail') return;
-    if (last.s < 1) return;
-    const s = last.s - 1 < 0.12 ? last.s - 1 : 0;
+    const room = last.s - (last.w + 1) / 2;   // (what comes out is a ball wide)
+    if (room < 0) return;
+    const s = room < 0.12 ? room : 0;
     if (this.spring <= 0) { items.push(this.item('tail', s)); return; }
-    // colours in ones and twos, never three in a row out of the hole
+    const it = this.item('ball', s, this.boxColor());
+    this.giveBonus(it);
+    items.push(it);
+  }
+  // colours mostly in twos, never three in a row out of the box
+  boxColor() {
     const cs = [...Array(this.def.colors).keys()];
-    const prev = items[items.length - 1], before = items[items.length - 2];
-    let color;
-    if (isBall(prev) && this.rand() < 0.45) color = prev.color;
-    else color = cs[Math.floor(this.rand() * cs.length)];
-    if (isBall(prev) && before && isBall(before) && prev.color === color && before.color === color) color = cs[(cs.indexOf(color) + 1) % cs.length];
-    items.push(this.item('ball', s, color));
+    const prev = this.items[this.items.length - 1], before = this.items[this.items.length - 2];
+    const any = (list) => list[Math.floor(this.rand() * list.length)];
+    if (!isBall(prev)) return any(cs);
+    const pair = !!before && isBall(before) && before.color === prev.color;
+    if (!pair && this.rand() < PAIR) return prev.color;
+    return any(pair ? cs.filter((c) => c !== prev.color) : cs);
+  }
+  // a bonus is only ever given to a ball still in the box
+  giveBonus(it) {
+    const kinds = this.def.bonuses;
+    if (!kinds?.length) return;
+    if (--this.bonusIn > 0 || this.items.some((o) => o.bonus)) return;
+    it.bonus = kinds[Math.floor(this.rand() * kinds.length)];
+    this.bonusIn = Math.round(BONUS_GAP + this.rand() * 6 - 2);
   }
 
   // pieces that have just met
@@ -371,8 +414,8 @@ export class ToyGame {
     const items = this.items;
     for (let i = 0; i < items.length - 1; i++) {
       const a = items[i], b = items[i + 1];
-      if (a.s - b.s < 1.7) continue;
-      for (let s = Math.max(0, b.s + 0.75); s <= a.s - 0.75; s += 0.3) {
+      if (a.s - b.s < need(a, b) + 0.7) continue;
+      for (let s = Math.max(0, b.s + b.w / 2 + 0.25); s <= a.s - a.w / 2 - 0.25; s += 0.3) {
         const p = this.track.at(s);
         if ((p.x - x) ** 2 + (p.y - y) ** 2 < 0.2) return true;
       }
@@ -430,19 +473,6 @@ export class ToyGame {
     }
   }
 
-  bonuses() {
-    for (const it of this.items) if (it.bonus && (it.bonusT -= DT) <= 0) it.bonus = null;
-    if (this.def.bonuses === false) return;
-    this.bonusT -= DT;
-    if (this.bonusT > 0) return;
-    this.bonusT = BONUS_EVERY * (0.7 + 0.6 * this.rand());
-    const free = this.items.filter((it) => isBall(it) && !it.bonus && it.s > 1);
-    if (!free.length) return;
-    const it = free[Math.floor(this.rand() * free.length)];
-    it.bonus = BONUSES[Math.floor(this.rand() * BONUSES.length)];
-    it.bonusT = BONUS_LIFE;
-  }
-
   // the end of the groove, the last ball
   look() {
     const head = this.items[0], L = this.track.length;
@@ -469,7 +499,8 @@ function march(m, dist, targets, pts) {
     const run = Math.max(0, Math.min(dist, wall, top));
     let best = null, bt = run;
     for (const c of targets) {
-      const ex = c.x - m.x, ey = c.y - m.y, b = ex * m.dx + ey * m.dy, q = ex * ex + ey * ey - HIT * HIT;
+      const r = c.it.kind === 'head' ? HEAD_HIT : HIT;
+      const ex = c.x - m.x, ey = c.y - m.y, b = ex * m.dx + ey * m.dy, q = ex * ex + ey * ey - r * r;
       const disc = b * b - q;
       if (disc < 0 || b < 0) continue;
       const t = Math.max(0, b - Math.sqrt(disc));

@@ -13,7 +13,7 @@ test('a weak player passes the first level', () => {
   assert.ok(won >= SEEDS * 0.8, `${won}`);
 });
 test('careless shooting does not pass the later levels', () => {
-  for (const i of [3, 4, 5]) { const { won } = play(i, 'careless'); assert.ok(won <= SEEDS * 0.2, `level ${i + 1}: ${won}`); }
+  for (const i of [3, 4, 5, 6, 7]) { const { won } = play(i, 'careless'); assert.ok(won <= SEEDS * 0.2, `level ${i + 1}: ${won}`); }
 });
 test('the spring hurries a short toy, never past the fill, by the chest or run down', () => {
   LEVELS.forEach((def, i) => {
